@@ -30,7 +30,11 @@ export default function Diagnostics() {
             <dt>Oldest scheduled</dt><dd>{d.mail.oldest_scheduled ? <Dt value={d.mail.oldest_scheduled} /> : "—"}</dd>
           </dl>
           <p>{Object.entries(d.mail.outbox_states).map(([k, v]) => <Badge key={k}>{k}: {String(v)}</Badge>)}</p>
-          <p className="muted">{d.inbox.imap}</p>
+          <h3>Inbound mailbox</h3>
+          <p className="muted">{d.inbox.imap} · every {d.inbox.sync_interval_seconds} s</p>
+          {(d.inbox.mailboxes || []).map((m: any) => (
+            <p key={m.account + m.mailbox}>{m.last_error ? <Badge tone="bad">error</Badge> : <Badge tone="good">ok</Badge>} {m.mailbox} — UID {m.last_uid}, UIDVALIDITY {m.uid_validity ?? "—"}, {m.rescans} rescan(s), last sync <Dt value={m.last_sync_at} />{m.last_error && <span className="muted"> — {m.last_error}</span>}</p>
+          ))}
         </Card>
       </div>
       <Card title="Not yet configured">

@@ -16,7 +16,8 @@ from .shared import DomainError, audit, email_key, sha256_hex
 
 MAX_BODY = 50_000
 OPT_OUT_PATTERNS = re.compile(
-    r"^\s*(stop|unsubscribe|remove me|désinscri\w*|desinscri\w*|ne plus recevoir|désabonne\w*|desabonne\w*)\b",
+    r"^\s*(?:(?:please|kindly|merci de|veuillez|pouvez-vous|can you|could you)\s+)?"
+    r"(stop|unsubscribe|remove me|take me off|retirez-moi|supprimez-moi|désinscri\w*|desinscri\w*|ne plus recevoir|désabonne\w*|desabonne\w*)\b",
     re.IGNORECASE,
 )
 TAG_RE = re.compile(r"<[^>]+>")
@@ -78,9 +79,16 @@ def ingest(
     content_type: str | None = None,
     received_at: datetime | None = None,
     is_fixture: bool = False,
+    account: str = "",
+    report_type: str | None = None,
+    authentication_results: str | None = None,
+    classification: str | None = None,
+    thread: Thread | None = None,
+    apply_effects: bool = True,
 ) -> InboundMessage:
     existing = db.scalar(
         select(InboundMessage).where(
+            InboundMessage.workspace_id == workspace_id, InboundMessage.account == account,
             InboundMessage.mailbox == mailbox, InboundMessage.uid_validity == uid_validity, InboundMessage.uid == uid
         )
     )
@@ -90,11 +98,17 @@ def ingest(
     if not from_key:
         raise DomainError("invalid_from", "The inbound message has no valid sender address.", 422)
     text = sanitize_text(body)
-    cls = classify(from_key, subject, text, auto_submitted, content_type)
-    thread, method = _match_thread(db, workspace_id, in_reply_to, references, from_key)
+    cls = classification or classify(from_key, subject, text, auto_submitted, content_type)
+    if thread is not None:
+        method = "report_reference"
+    else:
+        thread, method = _match_thread(db, workspace_id, in_reply_to, references, from_key)
     msg = InboundMessage(
         workspace_id=workspace_id,
         thread_id=thread.id if thread else None,
+        account=account,
+        report_type=report_type,
+        authentication_results=(authentication_results or None),
         mailbox=mailbox,
         uid_validity=uid_validity,
         uid=uid,
@@ -105,7 +119,7 @@ def ingest(
         subject=(subject or "")[:1000],
         body_text=text,
         auto_submitted=auto_submitted,
-        classification=cls if thread or cls in ("bounce", "auto_reply") else "needs_matching",
+        classification=cls if thread or cls in ("bounce", "auto_reply", "complaint") else "needs_matching",
         match_method=method,
         fingerprint=sha256_hex(f"{from_key}|{subject}|{text[:2000]}"),
         received_at=received_at or utcnow(),
@@ -113,15 +127,16 @@ def ingest(
     )
     db.add(msg)
     db.flush()
-    _apply_effects(db, workspace_id, msg, thread, actor=None)
+    if apply_effects:
+        _apply_effects(db, workspace_id, msg, thread, actor=None)
     return msg
 
 
 def _apply_effects(db: Session, workspace_id, msg: InboundMessage, thread: Thread | None, actor) -> None:
     cls = msg.classification
     sender = get_sender(db, workspace_id)
-    if cls == "bounce":
-        # Phase 1: bounce reports are recorded and shown for review; DSN parsing arrives with IMAP (Phase 3).
+    if cls in ("bounce", "complaint"):
+        # Parsed reports are handled by mailsync (matched to a real attempt); anything reaching here needs review.
         create_task(db, workspace_id, f"Review delivery report from {msg.from_email}", kind="reply_needed",
                     opportunity_id=thread.opportunity_id if thread else None)
         return
@@ -153,7 +168,7 @@ def _apply_effects(db: Session, workspace_id, msg: InboundMessage, thread: Threa
 
 
 def reclassify(db: Session, workspace_id, actor, msg_id: uuid.UUID, classification: str, thread_id: uuid.UUID | None):
-    if classification not in ("human_reply", "auto_reply", "interested", "declined", "opt_out", "bounce"):
+    if classification not in ("human_reply", "auto_reply", "interested", "declined", "opt_out", "bounce", "complaint"):
         raise DomainError("invalid_classification", "Unknown classification.", 422)
     msg = db.scalar(select(InboundMessage).where(InboundMessage.id == msg_id, InboundMessage.workspace_id == workspace_id))
     if msg is None:

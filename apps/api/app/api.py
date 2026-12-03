@@ -12,16 +12,19 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from . import commerce, eligibility, financials, imports, inbox, outreach, qualification, scenarios, url_guard
+from . import (campaigns, commerce, dnscheck, eligibility, financials, imports, inbox, mailconfig, mailops, mailparse,
+               mailsync, outreach, qualification, scenarios, url_guard)
 from . import evidence as evidence_rules
 from .auth import CSRF_COOKIE, SESSION_COOKIE, Principal, current_principal, login, logout
 from .config import get_settings
 from .db import get_db, utcnow
 from .models import (
     AuditEvent,
+    Campaign,
     Company,
     Contact,
     ContactPermission,
+    DeliveryEvent,
     Draft,
     EligibilityReview,
     Evidence,
@@ -32,6 +35,7 @@ from .models import (
     InboundMessage,
     Invoice,
     Location,
+    MailboxSyncState,
     MarketRulePack,
     MessageVersion,
     Opportunity,
@@ -42,6 +46,7 @@ from .models import (
     Proposal,
     QualificationRun,
     QuoteVersion,
+    ReadinessCheck,
     RevenueScenario,
     SendAttempt,
     SendIntent,
@@ -1204,6 +1209,10 @@ def outbox_row(db: Session, i: SendIntent) -> dict[str, Any]:
         "recipient": c.email, "subject": mv.subject, "opportunity_id": str(th.opportunity_id), "is_fixture": i.is_fixture,
         "attempts_detail": [{"no": a.attempt_no, "phase": a.phase, "outcome": a.outcome, "code": a.smtp_code,
                              "enhanced": a.enhanced_code, "response": a.response, "at": iso(a.created_at)} for a in attempts],
+        "campaign_id": str(i.campaign_id) if i.campaign_id else None,
+        "events": [{"kind": e.kind, "status_code": e.status_code, "diagnostic": e.diagnostic, "trusted": e.trusted,
+                    "at": iso(e.created_at)} for e in db.scalars(select(DeliveryEvent).where(DeliveryEvent.intent_id == i.id)
+                                                                  .order_by(DeliveryEvent.created_at)).all()],
     }
 
 
@@ -1309,7 +1318,7 @@ def dev_inbound(body: DevInboundIn, principal: Principal = P, db: Session = DB):
 
 @router.get("/suppressions")
 def suppressions_list(principal: Principal = P, db: Session = DB):
-    return [{"email_key": s.email_key, "reason": s.reason, "scope": s.scope, "source_event": s.source_event,
+    return [{"id": str(s.id), "email_key": s.email_key, "reason": s.reason, "scope": s.scope, "source_event": s.source_event,
              "created_at": iso(s.created_at)}
             for s in db.scalars(select(Suppression).where(Suppression.workspace_id == principal.workspace_id)
                                 .order_by(Suppression.created_at.desc())).all()]
@@ -1682,6 +1691,21 @@ def report_economics(principal: Principal = P, db: Session = DB):
 
 
 # =========================================================================== diagnostics & tools
+def _inbox_diag(db: Session, principal: Principal) -> dict[str, Any]:
+    sender = outreach.get_sender(db, principal.workspace_id)
+    try:
+        cfg = mailconfig.sync_imap(db, sender)
+    except DomainError as e:
+        return {"imap": f"Configuration unreadable: {e.message}", "mailboxes": []}
+    states = db.scalars(select(MailboxSyncState).where(MailboxSyncState.workspace_id == principal.workspace_id)).all()
+    return {"imap": ("Not configured." if cfg is None else f"{cfg.kind.replace('_', ' ')}: {cfg.host}:{cfg.port} "
+                     f"({cfg.security}), mailbox {cfg.mailbox}, read-only"),
+            "sync_interval_seconds": get_settings().imap_sync_seconds,
+            "mailboxes": [{"account": st.account, "mailbox": st.mailbox, "uid_validity": st.uid_validity,
+                           "last_uid": st.last_uid, "last_sync_at": iso(st.last_sync_at), "last_error": st.last_error,
+                           "rescans": st.rescans} for st in states]}
+
+
 @router.get("/diagnostics")
 def diagnostics(principal: Principal = P, db: Session = DB):
     ws = principal.workspace_id
@@ -1700,7 +1724,7 @@ def diagnostics(principal: Principal = P, db: Session = DB):
                  "smtp_port": s.smtp_port, "smtp_security": s.smtp_security, "daily_limit": s.mail_daily_limit,
                  "send_window": s.send_window or "disabled", "outbox_states": states,
                  "oldest_scheduled": iso(oldest)},
-        "inbox": {"imap": "Not configured (Phase 3). Development replies use the synthetic inbound form."},
+        "inbox": _inbox_diag(db, principal),
         "website_checks": "Automated fetching is disabled. URL safety validation only.",
         "backups": "Not configured yet (Phase 4). Use the pg_dump command in README.",
         "limits": {"import_max_bytes": s.import_max_bytes, "import_max_rows": s.import_max_rows, "page_size_max": s.page_size_max},
@@ -1719,3 +1743,304 @@ def tools_url_safety(body: UrlIn, principal: Principal = P):
         return {"allowed": True, "message": "This URL passes the destination policy. No request was made."}
     except DomainError as e:
         return {"allowed": False, "message": e.message}
+
+
+# =========================================================================== production mail (Phase 3)
+def _sender(db: Session, principal: Principal):
+    return outreach.get_sender(db, principal.workspace_id)
+
+
+def check_out(c) -> dict[str, Any] | None:
+    if c is None:
+        return None
+    return {"id": str(c.id), "kind": c.kind, "status": c.status, "summary": c.summary, "details": c.details,
+            "test_message_id": c.test_message_id, "created_at": iso(c.created_at), "completed_at": iso(c.completed_at)}
+
+
+def _mail_state(db: Session, principal: Principal) -> dict[str, Any]:
+    sender = _sender(db, principal)
+    row = mailconfig.get_row(db, sender)
+    checks = mailconfig.latest_checks(db, sender)
+    return {"transport": mailconfig.transport_out(db, sender, row), "readiness": mailconfig.readiness(db, sender),
+            "checks": {k: check_out(v) for k, v in checks.items()}, "limits": mailconfig.limits(db, sender),
+            "status": eligibility.transport_status(sender), "app_env": get_settings().app_env,
+            "dispatch_target": "provider" if get_settings().is_production else "local sink (Mailpit)"}
+
+
+@router.get("/mail/transport")
+def mail_transport_get(principal: Principal = P, db: Session = DB):
+    return _mail_state(db, principal)
+
+
+@router.put("/mail/transport")
+def mail_transport_put(body: dict[str, Any], principal: Principal = P, db: Session = DB):
+    mailconfig.save(db, principal.workspace_id, principal.user_id, _sender(db, principal), body)
+    db.commit()
+    return _mail_state(db, principal)
+
+
+def _require_row(db: Session, principal: Principal):
+    sender = _sender(db, principal)
+    row = mailconfig.get_row(db, sender)
+    if row is None:
+        raise DomainError("transport_not_configured", "Save the provider settings first.", 409)
+    return sender, row
+
+
+@router.post("/mail/transport/check-smtp")
+def mail_check_smtp(principal: Principal = P, db: Session = DB):
+    sender, row = _require_row(db, principal)
+    cfg = mailconfig.provider_smtp(row)
+    if cfg is None:
+        raise DomainError("transport_not_configured", "Enter the SMTP host first.", 409)
+    db.commit()  # no transaction held open during network I/O
+    result = mailconfig.probe_smtp(cfg)
+    c = mailconfig.record_check(db, principal.workspace_id, principal.user_id, sender, "smtp", result)
+    db.commit()
+    return check_out(c)
+
+
+@router.post("/mail/transport/check-imap")
+def mail_check_imap(principal: Principal = P, db: Session = DB):
+    sender, row = _require_row(db, principal)
+    cfg = mailconfig.provider_imap(row)
+    if cfg is None:
+        raise DomainError("transport_not_configured", "Enter the IMAP host first.", 409)
+    db.commit()
+    result = mailconfig.probe_imap(cfg)
+    c = mailconfig.record_check(db, principal.workspace_id, principal.user_id, sender, "imap", result)
+    db.commit()
+    return check_out(c)
+
+
+@router.post("/mail/transport/check-dns")
+def mail_check_dns(principal: Principal = P, db: Session = DB):
+    sender, row = _require_row(db, principal)
+    if not sender.from_email:
+        raise DomainError("no_sender", "Set the sender address first.", 422)
+    db.commit()
+    result = dnscheck.check_domain(sender.from_email.rsplit("@", 1)[-1], row.dkim_selector)
+    c = mailconfig.record_check(db, principal.workspace_id, principal.user_id, sender, "dns", result)
+    db.commit()
+    return check_out(c)
+
+
+@router.post("/mail/transport/readiness-test")
+def mail_readiness_test(principal: Principal = P, db: Session = DB):
+    """Operator-triggered: one test message to the operator's own controlled recipient through the provider SMTP."""
+    sender, _row = _require_row(db, principal)
+    out = mailops.send_readiness_test(db, principal.workspace_id, principal.user_id, sender)
+    db.commit()
+    return {"accepted": out["accepted"], "check": check_out(out["check"])}
+
+
+class HeadersIn(BaseModel):
+    raw: str = Field(min_length=10, max_length=200_000)
+
+
+@router.post("/mail/transport/readiness-test/headers")
+def mail_readiness_headers(body: HeadersIn, principal: Principal = P, db: Session = DB):
+    """The operator pastes the received test message's headers when the test mailbox is not synchronized."""
+    sender, _row = _require_row(db, principal)
+    p = mailparse.parse(body.raw.replace("\r\n", "\n").encode("utf-8", "replace"))
+    pending = db.scalars(select(ReadinessCheck).where(ReadinessCheck.sender_business_id == sender.id,
+                                                      ReadinessCheck.kind == "auth_test",
+                                                      ReadinessCheck.status == "pending")
+                         .order_by(ReadinessCheck.created_at.desc())).all()
+    rc = next((c for c in pending if p.message_id and c.test_message_id == p.message_id), None)
+    if rc is None:
+        raise DomainError("no_matching_test", "These headers do not belong to a pending readiness test message "
+                                              "(the Message-ID does not match). Send a new test and paste its headers.", 409)
+    mailsync.complete_auth_test(db, rc, sender, p)
+    rc.details = {**rc.details, "source": "pasted headers"}
+    db.commit()
+    return check_out(rc)
+
+
+class LiveIn(BaseModel):
+    enabled: bool
+
+
+@router.post("/mail/transport/live")
+def mail_live(body: LiveIn, principal: Principal = P, db: Session = DB):
+    mailconfig.set_live(db, principal.workspace_id, principal.user_id, _sender(db, principal), body.enabled)
+    db.commit()
+    return _mail_state(db, principal)
+
+
+@router.post("/mail/sync-now")
+def mail_sync_now(principal: Principal = P, db: Session = DB):
+    sender = _sender(db, principal)
+    db.commit()
+    return mailsync.sync_sender(sender.id)
+
+
+@router.get("/mail/sync-state")
+def mail_sync_state(principal: Principal = P, db: Session = DB):
+    return [{"account": s.account, "mailbox": s.mailbox, "uid_validity": s.uid_validity, "last_uid": s.last_uid,
+             "last_sync_at": iso(s.last_sync_at), "last_error": s.last_error, "rescans": s.rescans}
+            for s in db.scalars(select(MailboxSyncState).where(MailboxSyncState.workspace_id == principal.workspace_id)).all()]
+
+
+def event_out(e: DeliveryEvent) -> dict[str, Any]:
+    return {"id": str(e.id), "kind": e.kind, "intent_id": str(e.intent_id) if e.intent_id else None,
+            "recipient_key": e.recipient_key, "status_code": e.status_code, "diagnostic": e.diagnostic,
+            "trusted": e.trusted, "details": e.details, "created_at": iso(e.created_at),
+            "inbound_message_id": str(e.inbound_message_id) if e.inbound_message_id else None}
+
+
+@router.get("/mail/events")
+def mail_events(kind: str | None = None, principal: Principal = P, db: Session = DB):
+    stmt = select(DeliveryEvent).where(DeliveryEvent.workspace_id == principal.workspace_id)
+    if kind:
+        stmt = stmt.where(DeliveryEvent.kind == kind)
+    return [event_out(e) for e in db.scalars(stmt.order_by(DeliveryEvent.created_at.desc()).limit(200)).all()]
+
+
+class LiftIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+
+
+@router.post("/suppressions/{suppression_id}/lift")
+def suppressions_lift(suppression_id: str, body: LiftIn, principal: Principal = P, db: Session = DB):
+    s = get_owned(db, Suppression, suppression_id, principal, "Suppression")
+    if s.scope != "paused":
+        raise DomainError("not_liftable", "Only a temporary pause (repeated soft bounces) can be lifted. Unsubscribes, "
+                                          "objections, hard bounces and complaints are permanent.", 409)
+    audit(db, principal.workspace_id, principal.user_id, "suppression.lifted", "suppression", s.id, reason=body.reason,
+          details={"email_key": s.email_key, "reason": s.reason})
+    db.delete(s)
+    db.commit()
+    return {"lifted": True}
+
+
+# --------------------------------------------------------------------------- campaigns
+@router.get("/campaigns")
+def campaigns_list(principal: Principal = P, db: Session = DB):
+    return [campaigns.campaign_out(db, c) for c in db.scalars(
+        select(Campaign).where(Campaign.workspace_id == principal.workspace_id).order_by(Campaign.created_at.desc())).all()]
+
+
+@router.get("/campaigns/candidates")
+def campaigns_candidates(principal: Principal = P, db: Session = DB):
+    """Unscheduled first-contact and follow-up drafts the operator may put in a campaign."""
+    ws = principal.workspace_id
+    taken = select(SendIntent.draft_id).where(SendIntent.workspace_id == ws, SendIntent.state != "canceled")
+    in_campaign = {d for c in db.scalars(select(Campaign).where(Campaign.workspace_id == ws,
+                                                                Campaign.status == "draft")).all() for d in c.draft_ids}
+    out = []
+    for d in db.scalars(select(Draft).where(Draft.workspace_id == ws, Draft.step != "reply", Draft.id.notin_(taken))
+                        .order_by(Draft.created_at.desc()).limit(300)).all():
+        c = db.get(Contact, d.contact_id)
+        o = db.get(Opportunity, d.opportunity_id)
+        co = db.get(Company, o.company_id) if o else None
+        out.append({"draft_id": str(d.id), "opportunity_id": str(d.opportunity_id), "step": d.step,
+                    "recipient": c.email if c else None, "company": co.legal_name if co else None,
+                    "in_draft_campaign": str(d.id) in in_campaign, "created_at": iso(d.created_at)})
+    return out
+
+
+class CampaignIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    daily_cap: int = Field(default=5, ge=1, le=1000)
+    draft_ids: list[str] = []
+    note: str | None = None
+
+
+@router.post("/campaigns")
+def campaigns_create(body: CampaignIn, principal: Principal = P, db: Session = DB):
+    c = campaigns.create(db, principal.workspace_id, principal.user_id, body.model_dump())
+    db.commit()
+    return campaigns.campaign_out(db, c)
+
+
+@router.get("/campaigns/{campaign_id}")
+def campaigns_get(campaign_id: str, principal: Principal = P, db: Session = DB):
+    c = get_owned(db, Campaign, campaign_id, principal, "Campaign")
+    return campaigns.campaign_out(db, c, campaigns.check(db, principal, c))
+
+
+class CampaignPatch(BaseModel):
+    version: int
+    name: str | None = None
+    daily_cap: int | None = Field(default=None, ge=1, le=1000)
+    draft_ids: list[str] | None = None
+
+
+@router.patch("/campaigns/{campaign_id}")
+def campaigns_patch(campaign_id: str, body: CampaignPatch, principal: Principal = P, db: Session = DB):
+    c = get_owned(db, Campaign, campaign_id, principal, "Campaign")
+    c = campaigns.update(db, principal.workspace_id, principal.user_id, c.id, body.model_dump(exclude_unset=True))
+    db.commit()
+    return campaigns.campaign_out(db, c, campaigns.check(db, principal, c))
+
+
+@router.post("/campaigns/{campaign_id}/approve")
+def campaigns_approve(campaign_id: str, idempotency_key: str | None = Header(None), principal: Principal = P,
+                      db: Session = DB):
+    c = get_owned(db, Campaign, campaign_id, principal, "Campaign")
+
+    def run():
+        out = campaigns.approve(db, principal, c.id)
+        db.flush()
+        return campaigns.campaign_out(db, out)
+
+    return idempotent(db, principal, "campaign_approve", idempotency_key, {"campaign": campaign_id}, run)
+
+
+@router.post("/campaigns/{campaign_id}/{action}")
+def campaigns_action(campaign_id: str, action: str, body: ReasonIn, principal: Principal = P, db: Session = DB):
+    c = get_owned(db, Campaign, campaign_id, principal, "Campaign")
+    c = campaigns.set_status(db, principal, c.id, action, body.reason)
+    db.commit()
+    return campaigns.campaign_out(db, c)
+
+
+# --------------------------------------------------------------------------- development fixtures (local sink only)
+class DevMailIn(BaseModel):
+    kind: str  # reply|auto_reply|unsubscribe_reply|hard_bounce|soft_bounce|policy_bounce|complaint|unmatched_bounce
+    intent_id: str | None = None
+    body: str | None = Field(default=None, max_length=20_000)
+
+
+@router.post("/dev/mail-fixture")
+def dev_mail_fixture(body: DevMailIn, principal: Principal = P, db: Session = DB):
+    """Deliver a fixture reply, DSN or feedback report through the local sink to the sender mailbox, which the IMAP
+    fixture then serves to the normal read-only synchronization. Never available in production."""
+    if get_settings().is_production:
+        raise DomainError("not_available", "Fixture mail is disabled in production.", 404)
+    sender = _sender(db, principal)
+    if not sender.from_email:
+        raise DomainError("no_sender", "Set the sender address first.", 422)
+    original_mid, recipient = None, "nobody@fixture.invalid"
+    if body.intent_id:
+        i = get_owned(db, SendIntent, body.intent_id, principal, "Outbox message")
+        original_mid = db.scalar(select(SendAttempt.message_id_header).where(SendAttempt.intent_id == i.id)
+                                 .order_by(SendAttempt.created_at.desc())) or i.message_id_header
+        recipient = db.get(Contact, i.contact_id).email
+    elif body.kind != "unmatched_bounce":
+        raise DomainError("intent_required", "Choose the sent message this fixture responds to.", 422)
+    to = sender.from_email
+    k = body.kind
+    if k in ("reply", "auto_reply", "unsubscribe_reply"):
+        text_body = body.body or {"reply": "Thanks, this sounds interesting. Can you tell me more?",
+                                  "auto_reply": "I am out of the office until Monday.",
+                                  "unsubscribe_reply": "Please remove me from your list."}[k]
+        mime = mailops.fixture_reply(to, recipient, ("Automatic reply: " if k == "auto_reply" else "Re: ") + "your message",
+                                     text_body, original_mid, auto_submitted="auto-replied" if k == "auto_reply" else None)
+        env_from = "" if k == "auto_reply" else recipient
+    elif k in ("hard_bounce", "soft_bounce", "policy_bounce", "unmatched_bounce"):
+        status = {"hard_bounce": "5.1.1", "soft_bounce": "4.2.0", "policy_bounce": "5.7.26", "unmatched_bounce": "5.1.1"}[k]
+        mid = original_mid if k != "unmatched_bounce" else "<not-ours@fixture.invalid>"
+        diag = "smtp; 550 5.7.26 unauthenticated mail is prohibited" if k == "policy_bounce" else None
+        mime = mailops.fixture_dsn(to, recipient, status, mid, action="delayed" if k == "soft_bounce" else "failed",
+                                   diagnostic=diag)
+        env_from = ""
+    elif k == "complaint":
+        mime = mailops.fixture_arf(to, recipient, original_mid)
+        env_from = ""
+    else:
+        raise DomainError("invalid_kind", "Unknown fixture kind.", 422)
+    db.commit()
+    mailops.submit_fixture(mime, env_from, to)
+    return {"delivered_to": to, "kind": k, "note": "Delivered to the local sink. Run 'Sync now' or wait for the worker."}

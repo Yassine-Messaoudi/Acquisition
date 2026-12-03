@@ -49,6 +49,8 @@ function Sender({ s, transport, reload }: { s: any; transport: any; reload: () =
       </div>
       <h3>Mail transport</h3>
       <p><StateBadge state={transport.paused ? "paused" : transport.mode} /> {transport.label}</p>
+      {transport.problems?.length > 0 && <ul className="muted">{transport.problems.map((p: string) => <li key={p}>{p}</li>)}</ul>}
+      <p><a href="/mail">Provider settings, readiness checks and limits →</a></p>
       <ActionButton tone={s.global_pause ? "primary" : "danger"} onAction={async () => {
         await api("/setup/mail-pause", { method: "POST", json: { paused: !s.global_pause } }); reload();
       }}>{s.global_pause ? "Resume sending" : "Pause all sending"}</ActionButton>

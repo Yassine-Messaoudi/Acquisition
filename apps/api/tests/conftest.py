@@ -85,7 +85,7 @@ class FakeTransport:
         self.sent = []
         self.next = []
 
-    def submit(self, mime, mail_from, rcpt, on_phase):
+    def submit(self, mime, mail_from, rcpt, on_phase, **kw):
         on_phase("connecting")
         on_phase("envelope")
         on_phase("transmitting")

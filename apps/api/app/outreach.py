@@ -209,7 +209,8 @@ def intent_out(i: SendIntent) -> dict[str, Any]:
 
 # --------------------------------------------------------------------------- sending
 def send_draft(
-    db: Session, principal: Principal, draft_id: uuid.UUID, *, not_before: datetime | None = None
+    db: Session, principal: Principal, draft_id: uuid.UUID, *, not_before: datetime | None = None,
+    campaign_id: uuid.UUID | None = None,
 ) -> SendIntent:
     """Operator's explicit Send/Schedule: approve this exact version and create/attach one logical intent.
 
@@ -343,6 +344,7 @@ def send_draft(
             scheduled_for=scheduled_for,
             recipient_timezone=contact.timezone,
             message_id_header=f"<{uuid.uuid4()}@{_domain_of(sender.from_email or 'localhost')}>",
+            campaign_id=campaign_id,
             is_fixture=draft.is_fixture,
         )
         db.add(intent)
@@ -360,6 +362,8 @@ def send_draft(
         existing.approval_id = approval.id
         existing.scheduled_for = scheduled_for
         existing.recipient_timezone = contact.timezone
+        if campaign_id is not None:
+            existing.campaign_id = campaign_id
         _transition(db, existing, "scheduled", "operator send of revised version", mv.id)
         intent = existing
     audit(db, principal.workspace_id, principal.user_id, "message.approved_and_scheduled", "send_intent", intent.id,
@@ -387,15 +391,24 @@ def cancel_intent(db: Session, principal: Principal, intent_id: uuid.UUID, reaso
 
 def suppress(
     db: Session, workspace_id: uuid.UUID, sender_id: uuid.UUID, email_key: str, reason: str, source_event: str,
-    actor: uuid.UUID | None = None,
+    actor: uuid.UUID | None = None, scope: str = "all_marketing",
 ) -> int:
-    """Suppress an address for all marketing from this sender and cancel every unsent intent. Idempotent."""
-    db.execute(
-        pg_insert(Suppression)
-        .values(id=uuid.uuid4(), created_at=utcnow(), workspace_id=workspace_id, sender_business_id=sender_id,
-                email_key=email_key, scope="all_marketing", reason=reason, source_event=source_event)
-        .on_conflict_do_nothing(index_elements=["workspace_id", "sender_business_id", "email_key"])
-    )
+    """Suppress an address for all marketing from this sender and cancel every unsent intent. Idempotent.
+
+    scope 'paused' (repeated temporary failures) can be lifted by the operator; 'all_marketing' cannot.
+    An existing 'paused' row is upgraded to 'all_marketing' when a permanent reason arrives.
+    """
+    stmt = pg_insert(Suppression).values(
+        id=uuid.uuid4(), created_at=utcnow(), workspace_id=workspace_id, sender_business_id=sender_id,
+        email_key=email_key, scope=scope, reason=reason, source_event=source_event)
+    if scope == "all_marketing":
+        stmt = stmt.on_conflict_do_update(
+            index_elements=["workspace_id", "sender_business_id", "email_key"],
+            set_={"scope": "all_marketing", "reason": reason, "source_event": source_event},
+            where=Suppression.scope == "paused")
+    else:
+        stmt = stmt.on_conflict_do_nothing(index_elements=["workspace_id", "sender_business_id", "email_key"])
+    db.execute(stmt)
     contact_ids = db.scalars(
         select(Contact.id).where(Contact.workspace_id == workspace_id, Contact.email_key == email_key)
     ).all()

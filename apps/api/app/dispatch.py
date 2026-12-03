@@ -16,13 +16,14 @@ from email.message import EmailMessage
 from email.utils import format_datetime
 from typing import Callable
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from . import eligibility
+from . import eligibility, mailconfig
 from .config import get_settings
 from .db import SessionLocal, utcnow
 from .models import (
+    Campaign,
     Contact,
     Draft,
     MessageApproval,
@@ -98,23 +99,27 @@ class SMTPTransport:
 
     name = "smtp"
 
-    def submit(self, mime: str, mail_from: str, rcpt: str, on_phase: Callable[[str], None]) -> SubmitResult:
+    def submit(self, mime: str, mail_from: str, rcpt: str, on_phase: Callable[[str], None],
+               cfg: "mailconfig.SmtpConfig | None" = None) -> SubmitResult:
         s = get_settings()
+        cfg = cfg or mailconfig.sink_smtp()
         on_phase("connecting")
         phase = "connecting"
         try:
-            if s.smtp_security == "tls":
-                client = smtplib.SMTP_SSL(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_seconds,
-                                          context=ssl.create_default_context())
+            if cfg.security == "tls":
+                client = smtplib.SMTP_SSL(cfg.host, cfg.port, timeout=cfg.timeout, context=mailconfig.tls_context())
             else:
-                client = smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_seconds)
+                client = smtplib.SMTP(cfg.host, cfg.port, timeout=cfg.timeout)
             with client:
                 client.ehlo()
-                if s.smtp_security == "starttls":
-                    client.starttls(context=ssl.create_default_context())  # verifies certificates
+                if cfg.security == "starttls":
+                    # Never downgrade: a missing STARTTLS raises and the message is not submitted.
+                    client.starttls(context=mailconfig.tls_context())  # verifies certificates
                     client.ehlo()
-                if s.smtp_username and s.smtp_password:
-                    client.login(s.smtp_username, s.smtp_password)
+                if cfg.username and cfg.password:
+                    if cfg.security == "none":
+                        raise smtplib.SMTPException("refusing to send credentials without TLS")
+                    client.login(cfg.username, cfg.password)
                 phase = "mail"
                 on_phase("envelope")
                 code, resp = client.mail(mail_from)
@@ -139,6 +144,10 @@ class SMTPTransport:
                 # A reply to DATA was received: the outcome is known.
                 return classify_reply(e.smtp_code, e.smtp_error, "data")
             return classify_reply(e.smtp_code, e.smtp_error, phase)
+        except smtplib.SMTPNotSupportedError as e:  # e.g. STARTTLS missing: configuration problem, nothing sent
+            return SubmitResult("permanent_sender", None, None, f"{type(e).__name__}: {e}")
+        except ssl.SSLError as e:
+            return SubmitResult("permanent_sender", None, None, f"TLS verification failed: {e}")
         except (smtplib.SMTPServerDisconnected, socket.timeout, TimeoutError, ConnectionError, OSError) as e:
             if phase == "data":
                 return SubmitResult("unknown", None, None, f"{type(e).__name__}: {e}")
@@ -167,10 +176,12 @@ def claim_one(worker_id: str) -> uuid.UUID | None:
         row = db.execute(
             select(SendIntent)
             .join(SenderBusiness, SenderBusiness.id == SendIntent.sender_business_id)
+            .outerjoin(Campaign, Campaign.id == SendIntent.campaign_id)
             .where(
                 SendIntent.state.in_(("scheduled", "rejected_retryable")),
                 SendIntent.scheduled_for <= now,
                 SenderBusiness.global_pause.is_(False),
+                (Campaign.id.is_(None)) | (Campaign.status == "approved"),
             )
             .order_by(SendIntent.scheduled_for)
             .limit(1)
@@ -185,15 +196,52 @@ def claim_one(worker_id: str) -> uuid.UUID | None:
         return row.id
 
 
+def _reserved(db: Session, since, *, workspace_id=None, sender_id=None, domain: str | None = None, campaign_id=None) -> int:
+    """Attempts that used (or still hold) a sending slot: accepted, uncertain or in progress."""
+    q = (select(func.count()).select_from(SendAttempt).join(SendIntent, SendIntent.id == SendAttempt.intent_id)
+         .where(SendAttempt.created_at >= since,
+                SendAttempt.outcome.in_(("accepted", "unknown")) | SendAttempt.outcome.is_(None)))
+    if workspace_id is not None:
+        q = q.where(SendIntent.workspace_id == workspace_id)
+    if sender_id is not None:
+        q = q.where(SendIntent.sender_business_id == sender_id)
+    if campaign_id is not None:
+        q = q.where(SendIntent.campaign_id == campaign_id)
+    if domain is not None:
+        q = q.join(MessageVersion, MessageVersion.id == SendIntent.approved_version_id).where(
+            func.lower(func.split_part(MessageVersion.recipient_email, "@", 2)) == domain)
+    return db.scalar(q) or 0
+
+
 def _sent_today(db: Session, sender_id) -> int:
-    start = utcnow() - timedelta(hours=24)
-    return db.scalar(
-        select(func.count()).select_from(SendAttempt).join(SendIntent, SendIntent.id == SendAttempt.intent_id).where(
-            SendIntent.sender_business_id == sender_id,
-            SendAttempt.created_at >= start,
-            SendAttempt.outcome.in_(("accepted", "unknown")) | SendAttempt.outcome.is_(None),
-        )
-    ) or 0
+    return _reserved(db, utcnow() - timedelta(hours=24), sender_id=sender_id)
+
+
+def _last_reservation(db: Session, sender_id):
+    return db.scalar(select(func.max(SendAttempt.created_at)).join(SendIntent, SendIntent.id == SendAttempt.intent_id)
+                     .where(SendIntent.sender_business_id == sender_id))
+
+
+def _limit_wait(db: Session, intent: SendIntent, sender: SenderBusiness, recipient: str, now) -> tuple[str, object] | None:
+    """Return (reason, next instant) when a limit is exhausted, else None. Called under the sender lock."""
+    lim = mailconfig.limits(db, sender)
+    day = now - timedelta(hours=24)
+    domain = recipient.rsplit("@", 1)[-1].lower()
+    if _reserved(db, day, sender_id=sender.id) >= lim["sender_daily"]:
+        return "daily sending limit reached", now + timedelta(hours=12)
+    if _reserved(db, day, workspace_id=intent.workspace_id) >= lim["workspace_daily"]:
+        return "workspace daily limit reached", now + timedelta(hours=12)
+    if _reserved(db, day, sender_id=sender.id, domain=domain) >= lim["domain_daily"]:
+        return f"daily limit for recipient domain {domain} reached", now + timedelta(hours=12)
+    if intent.campaign_id:
+        c = db.get(Campaign, intent.campaign_id)
+        if _reserved(db, day, campaign_id=c.id) >= c.daily_cap:
+            return "campaign daily cap reached", now + timedelta(hours=12)
+    if lim["min_interval_seconds"]:
+        last = _last_reservation(db, sender.id)
+        if last is not None and (now - last).total_seconds() < lim["min_interval_seconds"]:
+            return "pacing: minimum interval between messages", last + timedelta(seconds=lim["min_interval_seconds"])
+    return None
 
 
 def prepare(intent_id: uuid.UUID, worker_id: str) -> uuid.UUID | None:
@@ -210,6 +258,16 @@ def prepare(intent_id: uuid.UUID, worker_id: str) -> uuid.UUID | None:
 
         if sender.global_pause:
             _transition(db, intent, "scheduled", "mail paused")
+            db.commit()
+            return None
+        if intent.campaign_id:
+            camp = db.get(Campaign, intent.campaign_id)
+            if camp.status != "approved":
+                _transition(db, intent, "scheduled" if camp.status == "paused" else "canceled", f"campaign {camp.status}")
+                db.commit()
+                return None
+        if get_settings().is_production and intent.is_fixture:
+            _transition(db, intent, "canceled", "demonstration records never use the production transport")
             db.commit()
             return None
         if intent.step != "reply" and thread.automation_paused:
@@ -245,9 +303,13 @@ def prepare(intent_id: uuid.UUID, worker_id: str) -> uuid.UUID | None:
             _transition(db, intent, "scheduled", "outside recipient-local sending window")
             db.commit()
             return None
-        if _sent_today(db, sender.id) >= get_settings().mail_daily_limit:
-            intent.scheduled_for = next_allowed_instant(now + timedelta(hours=12), intent.recipient_timezone)
-            _transition(db, intent, "scheduled", "daily sending limit reached")
+        # Serialize slot reservation per workspace so two workers cannot both take the last slot.
+        db.execute(text("select pg_advisory_xact_lock(hashtext(:k))"), {"k": f"send-slots:{intent.workspace_id}"})
+        wait = _limit_wait(db, intent, sender, mv.recipient_email, now)
+        if wait is not None:
+            reason, after = wait
+            intent.scheduled_for = next_allowed_instant(max(after, now), intent.recipient_timezone)
+            _transition(db, intent, "scheduled", reason)
             db.commit()
             return None
 
@@ -282,7 +344,12 @@ def submit(attempt_id: uuid.UUID) -> None:
         mv = db.get(MessageVersion, intent.approved_version_id)
         sender = db.get(SenderBusiness, intent.sender_business_id)
         mime, mail_from, rcpt = a.mime, sender.from_email, mv.recipient_email
-    result = transport().submit(mime, mail_from, rcpt, lambda p: _set_phase(attempt_id, p))
+        try:
+            cfg = mailconfig.dispatch_smtp(db, sender)
+        except Exception as e:  # noqa: BLE001 - configuration unreadable: nothing was sent
+            record_outcome(attempt_id, SubmitResult("permanent_sender", None, None, f"transport configuration: {e}"))
+            return
+    result = transport().submit(mime, mail_from, rcpt, lambda p: _set_phase(attempt_id, p), cfg=cfg)
     record_outcome(attempt_id, result)
 
 

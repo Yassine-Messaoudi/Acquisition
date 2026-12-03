@@ -100,7 +100,8 @@ const STATE_TONES: Record<string, "neutral" | "good" | "warn" | "bad" | "info" |
   verified: "good", unverified: "warn", rejected: "bad", planned: "warn", ready: "good", active: "info", completed: "good",
   issued: "info", won: "good", lost: "bad", replied: "accent", contacted: "info", human_reply: "accent", interested: "good",
   opt_out: "bad", auto_reply: "neutral", bounce: "bad", needs_matching: "warn", approved: "good", restricted: "warn",
-  prohibited: "bad", unknown: "warn", "Ready to send": "good", "Needs information": "warn", Blocked: "bad", Scheduled: "info",
+  prohibited: "bad", unknown: "warn", complaint: "bad", paused: "warn", local_demo: "info", live: "good", not_configured: "bad",
+  ready_not_enabled: "warn", "Ready to send": "good", "Needs information": "warn", Blocked: "bad", Scheduled: "info",
 };
 
 export function StateBadge({ state }: { state: string | null | undefined }) {

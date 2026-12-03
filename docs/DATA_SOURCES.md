@@ -45,6 +45,10 @@ Values starting with a spreadsheet formula character (`= + - @`) are stored as t
 
 **Mapping profiles**: after a preview, the mapping can be saved under a name. A later file with the same set of column headers gets that profile automatically (or one chosen explicitly); the preview says which profile was applied.
 
+## Inbound mail
+
+Replies, delivery reports and complaints come only from the sender's own mailbox, read-only over IMAP. They are data about messages the workspace sent, never a prospect source: an unknown sender in the mailbox is not turned into a prospect or contact.
+
 ## Fixtures
 
 `fixtures/demo_import_fr_garages.csv` contains four fictional French garages with `.example` domains and SIREN numbers in an unassigned test range. Seeded demo records are marked `is_fixture` and shown with a "demo" badge; production refuses to send to fixture records.

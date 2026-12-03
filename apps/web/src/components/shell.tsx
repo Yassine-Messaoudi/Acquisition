@@ -14,8 +14,8 @@ export const useShell = () => useContext(ShellCtx);
 
 const NAV = [
   ["/", "nav.overview"], ["/prospects", "nav.prospects"], ["/imports", "nav.imports"], ["/sources", "nav.sources"],
-  ["/outbox", "nav.outbox"], ["/inbox", "nav.inbox"], ["/projects", "nav.projects"], ["/payments", "nav.payments"],
-  ["/reports", "nav.reports"], ["/setup", "nav.setup"], ["/diagnostics", "nav.diagnostics"],
+  ["/campaigns", "nav.campaigns"], ["/outbox", "nav.outbox"], ["/inbox", "nav.inbox"], ["/projects", "nav.projects"], ["/payments", "nav.payments"],
+  ["/reports", "nav.reports"], ["/setup", "nav.setup"], ["/mail", "nav.mail"], ["/diagnostics", "nav.diagnostics"],
 ] as const;
 
 export function MailMode({ t, onChange }: { t: Transport | null; onChange: () => void }) {

@@ -2,7 +2,7 @@
 
 A private, single-operator workspace for finding small businesses that may need a website, recording what was actually observed, deciding whether and how to contact them, pricing the work, and following the agreement through deposit, delivery, final payment and realized economics.
 
-Current state: **Phase 0 (foundation) and Phase 1 (first complete business slice)**. Everything runs locally with fictional data and a local mail sink. Nothing is sent to real recipients. See [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) for what works and what does not yet.
+Current state: **Phases 0–3 done locally** (foundation, first business slice, research and commercial decisions, controlled production mail). Everything runs locally with fictional data, a local mail sink and a local read-only IMAP fixture. Nothing is sent to real recipients; a real provider has not been tested. See [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md) for what works and what does not yet.
 
 ## Prerequisites
 
@@ -21,7 +21,7 @@ docker compose up -d --build
 
 Open http://localhost:8080 and sign in with `OWNER_EMAIL` / `OWNER_PASSWORD` from your `.env` (development only: the owner is created on first start when no user exists).
 
-Services: `db` (PostgreSQL 17, data in the `pgdata` volume), `migrate` (runs `alembic upgrade head` once, then exits), `api` (FastAPI), `worker` (outbox dispatch, lease recovery, heartbeat), `web` (Next.js), `proxy` (Caddy, the only published app port, 127.0.0.1:8080), `mailpit` (local mail capture, UI on http://localhost:8025).
+Services: `db` (PostgreSQL 17, data in the `pgdata` volume), `migrate` (runs `alembic upgrade head` once, then exits), `api` (FastAPI), `worker` (outbox dispatch, lease recovery, heartbeat), `web` (Next.js), `proxy` (Caddy, the only published app port, 127.0.0.1:8080), `mailpit` (local mail capture, UI on http://localhost:8025), `imap-fixture` (read-only IMAP view of Mailpit for the local reply/bounce path; not published on the host).
 
 ## First demonstration
 
@@ -60,7 +60,7 @@ docker compose down -v
 ## Environment modes
 
 - `APP_ENV=development` (default): local mail sink, dev owner bootstrap, fault injection and the synthetic-reply form are available.
-- `APP_ENV=production`: the API refuses to start with the development secret, a non-https `PUBLIC_BASE_URL`, `OWNER_PASSWORD` set, or dev fault injection. Live sending stays disabled until Phase 3 sender readiness exists; the UI says so. Create the owner with `python -m app.cli create-owner --email you@yourdomain`.
+- `APP_ENV=production`: the API refuses to start with the development secret, a non-https `PUBLIC_BASE_URL`, `OWNER_PASSWORD` set, or dev fault injection. It also requires `MAIL_CREDENTIALS_KEY` (a Fernet key). Live sending stays off until every item on the Mail transport page passes (SMTP, IMAP, DNS, an authenticated test message to your own mailbox) **and** the owner switches it on. Create the owner with `python -m app.cli create-owner --email you@yourdomain`. See [docs/EMAIL_OPERATIONS.md](docs/EMAIL_OPERATIONS.md).
 
 ## Tests
 
@@ -80,7 +80,7 @@ Frontend type check and build:
 cd apps/web; npm ci; npm run typecheck; npm run build
 ```
 
-Browser test (Playwright with the installed Microsoft Edge, no browser download). It needs the compose stack running on `http://127.0.0.1:8080` and signs in with `OWNER_EMAIL`/`OWNER_PASSWORD` from `.env` (or `E2E_EMAIL`/`E2E_PASSWORD`). It creates a fictional prospect each run:
+Browser test (Playwright with the installed Microsoft Edge, no browser download). It needs the compose stack running on `http://127.0.0.1:8080` and signs in with `OWNER_EMAIL`/`OWNER_PASSWORD` from `.env` (or `E2E_EMAIL`/`E2E_PASSWORD`). It creates a fictional prospect each run, and the Phase 3 spec sends one fixture auto-reply through Mailpit and the IMAP fixture:
 
 ```powershell
 cd apps/web; npm run e2e
@@ -99,7 +99,7 @@ Restore into an empty database with `pg_restore -U caw -d caw --clean`.
 ```
 apps/api     FastAPI app, SQLAlchemy models, Alembic migrations, worker, CLI, tests
 apps/web     Next.js App Router frontend
-infra        Caddyfile
+infra        Caddyfile, imap-fixture (local read-only IMAP server, development only)
 fixtures     Fictional import file
 docs         Architecture, data sources, email operations, security, verification
 ```

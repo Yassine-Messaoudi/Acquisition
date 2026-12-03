@@ -1,4 +1,4 @@
-"""Single background worker: lease recovery, outbox dispatch, heartbeat."""
+"""Single background worker: lease recovery, outbox dispatch, read-only mailbox synchronization, heartbeat."""
 from __future__ import annotations
 
 import logging
@@ -9,7 +9,8 @@ import time
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from . import dispatch
+from . import dispatch, mailsync
+from .config import get_settings
 from .db import SessionLocal, utcnow
 from .models import WorkerHeartbeat
 
@@ -36,6 +37,8 @@ def main() -> None:
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
     processed = 0
     last_hb = 0.0
+    last_sync = 0.0
+    sync_every = max(15, get_settings().imap_sync_seconds)
     log.info("worker %s started", worker_id)
     while not _stop:
         try:
@@ -44,6 +47,12 @@ def main() -> None:
                 recovered = dispatch.recover_leases()
                 heartbeat(worker_id, {"processed": processed, "recovered_last": recovered})
                 last_hb = now
+            if now - last_sync > sync_every:
+                last_sync = now  # set first: a failing mailbox must not be retried in a tight loop
+                try:
+                    mailsync.run_due(sync_every)
+                except Exception:  # noqa: BLE001 - mailbox problems are recorded on the sync state
+                    log.exception("mailbox sync failed")
             did = dispatch.run_once(worker_id)
             if did:
                 processed += 1

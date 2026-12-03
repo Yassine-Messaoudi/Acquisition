@@ -12,6 +12,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -696,6 +697,7 @@ class SendIntent(IdMixin, Base):
     lease_owner: Mapped[str | None] = mapped_column(String(120))
     lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     resend_of_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    campaign_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("campaigns.id"), index=True)
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
 
@@ -727,12 +729,16 @@ class SendAttempt(IdMixin, Base):
 
 class InboundMessage(IdMixin, Base):
     __tablename__ = "inbound_messages"
-    __table_args__ = (UniqueConstraint("mailbox", "uid_validity", "uid"),)
+    __table_args__ = (UniqueConstraint("workspace_id", "account", "mailbox", "uid_validity", "uid",
+                                       name="uq_inbound_mailbox_coordinates"),)
     workspace_id: Mapped[uuid.UUID] = ws_fk()
     thread_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("threads.id"), index=True)
+    account: Mapped[str] = mapped_column(String(320), default="", server_default="")  # IMAP user@host; '' = dev fixture
     mailbox: Mapped[str] = mapped_column(String(120))
-    uid_validity: Mapped[int] = mapped_column(Integer)
-    uid: Mapped[int] = mapped_column(Integer)
+    uid_validity: Mapped[int] = mapped_column(BigInteger)  # IMAP values are unsigned 32-bit
+    uid: Mapped[int] = mapped_column(BigInteger)
+    report_type: Mapped[str | None] = mapped_column(String(40))  # delivery-status|feedback-report|None
+    authentication_results: Mapped[str | None] = mapped_column(Text)
     message_id_header: Mapped[str | None] = mapped_column(String(300))
     in_reply_to: Mapped[str | None] = mapped_column(String(300))
     references: Mapped[str | None] = mapped_column(Text)
@@ -747,6 +753,119 @@ class InboundMessage(IdMixin, Base):
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     handled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# --------------------------------------------------------------------------- Phase 3: production mail
+class MailTransport(IdMixin, Base):
+    """Provider SMTP/IMAP settings for one sender. Passwords are encrypted at rest and never returned by the API."""
+    __tablename__ = "mail_transports"
+    __table_args__ = (
+        UniqueConstraint("sender_business_id"),
+        CheckConstraint("smtp_security in ('starttls','tls','none')", name="mail_transport_smtp_security"),
+        CheckConstraint("imap_security in ('starttls','tls','none')", name="mail_transport_imap_security"),
+        CheckConstraint("sender_daily_limit >= 0 and domain_daily_limit >= 0 and workspace_daily_limit >= 0 "
+                        "and min_interval_seconds >= 0", name="mail_transport_limits"),
+    )
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    sender_business_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("sender_businesses.id"))
+    smtp_host: Mapped[str | None] = mapped_column(String(253))
+    smtp_port: Mapped[int] = mapped_column(Integer, default=587)
+    smtp_security: Mapped[str] = mapped_column(String(10), default="starttls")
+    smtp_username: Mapped[str | None] = mapped_column(String(320))
+    smtp_password_enc: Mapped[str | None] = mapped_column(Text)
+    imap_host: Mapped[str | None] = mapped_column(String(253))
+    imap_port: Mapped[int] = mapped_column(Integer, default=993)
+    imap_security: Mapped[str] = mapped_column(String(10), default="tls")
+    imap_username: Mapped[str | None] = mapped_column(String(320))
+    imap_password_enc: Mapped[str | None] = mapped_column(Text)
+    imap_mailbox: Mapped[str] = mapped_column(String(120), default="INBOX")
+    dkim_selector: Mapped[str | None] = mapped_column(String(63))
+    controlled_test_recipient: Mapped[str | None] = mapped_column(String(320))
+    provider_daily_limit: Mapped[int | None] = mapped_column(Integer)
+    sender_daily_limit: Mapped[int] = mapped_column(Integer, default=10)
+    domain_daily_limit: Mapped[int] = mapped_column(Integer, default=3)
+    workspace_daily_limit: Mapped[int] = mapped_column(Integer, default=20)
+    min_interval_seconds: Mapped[int] = mapped_column(Integer, default=120)
+    complaint_pause_threshold: Mapped[int] = mapped_column(Integer, default=1)
+    live_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    live_enabled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    live_enabled_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class ReadinessCheck(IdMixin, Base):
+    """One sender-readiness check result. Valid only for the configuration fingerprint it was run against."""
+    __tablename__ = "sender_readiness_checks"
+    __table_args__ = (
+        CheckConstraint("kind in ('smtp','imap','dns','auth_test')", name="readiness_kind"),
+        CheckConstraint("status in ('pass','warn','fail','unknown','pending')", name="readiness_status"),
+    )
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    sender_business_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("sender_businesses.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(10))
+    summary: Mapped[str] = mapped_column(Text)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+    config_fingerprint: Mapped[str] = mapped_column(String(64))
+    test_message_id: Mapped[str | None] = mapped_column(String(300), index=True)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+
+
+class MailboxSyncState(IdMixin, Base):
+    __tablename__ = "mailbox_sync_states"
+    __table_args__ = (UniqueConstraint("workspace_id", "account", "mailbox"),)
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    account: Mapped[str] = mapped_column(String(320))
+    mailbox: Mapped[str] = mapped_column(String(120))
+    uid_validity: Mapped[int | None] = mapped_column(BigInteger)
+    last_uid: Mapped[int] = mapped_column(BigInteger, default=0)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error: Mapped[str | None] = mapped_column(Text)
+    rescans: Mapped[int] = mapped_column(Integer, default=0)
+
+
+DELIVERY_EVENT_KINDS = ("bounce_hard", "bounce_soft", "bounce_policy", "bounce_other", "delayed", "complaint", "auto_reply", "human_reply",
+                        "unsubscribed", "unmatched_report")
+
+
+class DeliveryEvent(IdMixin, Base):
+    """Downstream events, kept apart from the transmission state of a send intent."""
+    __tablename__ = "delivery_events"
+    __table_args__ = (
+        CheckConstraint("kind in (" + ",".join(f"'{k}'" for k in DELIVERY_EVENT_KINDS) + ")", name="delivery_event_kind"),
+    )
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    intent_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("send_intents.id"), index=True)
+    attempt_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("send_attempts.id"))
+    inbound_message_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("inbound_messages.id"))
+    kind: Mapped[str] = mapped_column(String(20))
+    recipient_key: Mapped[str | None] = mapped_column(String(320), index=True)
+    status_code: Mapped[str | None] = mapped_column(String(20))
+    diagnostic: Mapped[str | None] = mapped_column(Text)
+    trusted: Mapped[bool] = mapped_column(Boolean, default=False)
+    details: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
+
+
+class Campaign(IdMixin, Base):
+    """A bounded, operator-approved set of frozen drafts. Approval never extends to drafts added later."""
+    __tablename__ = "campaigns"
+    __table_args__ = (
+        CheckConstraint("status in ('draft','approved','paused','completed','canceled')", name="campaign_status"),
+        CheckConstraint("daily_cap > 0", name="campaign_daily_cap"),
+    )
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    sender_business_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("sender_businesses.id"))
+    name: Mapped[str] = mapped_column(String(200))
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    daily_cap: Mapped[int] = mapped_column(Integer, default=5)
+    draft_ids: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    frozen_hash: Mapped[str | None] = mapped_column(String(64))
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    approved_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    version: Mapped[int] = mapped_column(Integer, default=1)
 
 
 # --------------------------------------------------------------------------- proposals, invoices, payments

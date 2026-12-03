@@ -9,6 +9,8 @@ const dict: Record<string, { en: string; fr: string }> = {
   "nav.imports": { en: "Imports", fr: "Imports" },
   "nav.sources": { en: "Sources", fr: "Sources" },
   "nav.outbox": { en: "Outbox", fr: "Envois" },
+  "nav.campaigns": { en: "Campaigns", fr: "Campagnes" },
+  "nav.mail": { en: "Mail transport", fr: "Transport e-mail" },
   "nav.inbox": { en: "Inbox", fr: "Réception" },
   "nav.projects": { en: "Projects", fr: "Projets" },
   "nav.payments": { en: "Payments", fr: "Paiements" },

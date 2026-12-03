@@ -30,6 +30,17 @@ class Settings(BaseSettings):
     smtp_security: Literal["none", "starttls", "tls"] = "none"
     smtp_timeout_seconds: float = 20.0
     mail_daily_limit: int = 10
+    # Fernet key (urlsafe base64, 32 bytes) for SMTP/IMAP passwords stored in the database. Required in production;
+    # development derives one from SECRET_KEY.
+    mail_credentials_key: str | None = None
+    # Local IMAP fixture (development): serves the Mailpit mailbox over IMAP so the reply path uses the real protocol.
+    imap_host: str | None = None
+    imap_port: int = 1143
+    imap_username: str | None = None
+    imap_password: str | None = None
+    imap_security: Literal["none", "starttls", "tls"] = "none"
+    imap_mailbox: str = "INBOX"
+    imap_sync_seconds: int = 60
     # Recipient-local weekday window, e.g. "08:00-18:30". Empty disables the window.
     send_window: str = "08:00-18:30"
     send_window_weekdays_only: bool = True
@@ -71,17 +82,17 @@ class Settings(BaseSettings):
             problems.append("PUBLIC_BASE_URL must use https:// in production.")
         if self.owner_password:
             problems.append("OWNER_PASSWORD must not be set in production; create the owner with the CLI.")
+        if not self.mail_credentials_key:
+            problems.append("MAIL_CREDENTIALS_KEY must be set in production (encrypts stored SMTP/IMAP passwords).")
         if self.dev_fault_uncertain_recipients:
             problems.append("DEV_FAULT_UNCERTAIN_RECIPIENTS is a development-only setting.")
         return problems
 
     def production_mail_problems(self) -> list[str]:
-        """Missing requirements for live production mail (sending stays blocked until empty)."""
+        """Environment requirements for live production mail. Provider settings live in Setup → Mail transport."""
         problems: list[str] = []
-        if self.smtp_security == "none":
-            problems.append("SMTP_SECURITY must be starttls or tls with certificate verification.")
-        if not self.smtp_username or not self.smtp_password:
-            problems.append("SMTP credentials are not configured.")
+        if not self.mail_credentials_key:
+            problems.append("MAIL_CREDENTIALS_KEY is not set.")
         if not self.public_base_url.startswith("https://"):
             problems.append("A public HTTPS unsubscribe endpoint (PUBLIC_BASE_URL) is required.")
         return problems

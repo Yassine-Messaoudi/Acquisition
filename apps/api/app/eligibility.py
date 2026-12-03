@@ -274,7 +274,14 @@ def record_review(db: Session, contact: Contact, d: Decision, *, purpose: str, s
 
 
 def transport_status(sender: SenderBusiness) -> dict[str, Any]:
-    """Mail mode shown everywhere: local demonstration, configured but paused, live, or not configured."""
+    """Mail mode shown everywhere: local demonstration, live, configured-but-not-enabled, or not configured.
+
+    Production dispatch requires every readiness item to pass AND the owner to have enabled live sending.
+    """
+    from sqlalchemy.orm import object_session
+
+    from . import mailconfig
+
     settings = get_settings()
     if not settings.is_production:
         mode = "local_demo"
@@ -282,12 +289,16 @@ def transport_status(sender: SenderBusiness) -> dict[str, Any]:
         label = "Local demonstration: mail goes to the local capture sink only"
     else:
         problems = settings.production_mail_problems()
-        problems.append(
-            "Production sender readiness (SPF/DKIM/DMARC test, reply ingestion) is a Phase 3 capability and is not yet "
-            "verified, so live sending stays disabled."
-        )
-        mode = "not_configured"
-        label = "Live mail not configured"
+        db = object_session(sender)
+        r = mailconfig.readiness(db, sender) if db is not None else {"ready": False, "blocking": ["unknown"], "live_enabled": False}
+        if not r["ready"]:
+            problems.append("Sender readiness incomplete: " + ", ".join(r["blocking"]) + ". See Setup → Mail transport.")
+            mode, label = "not_configured", "Live mail not ready"
+        elif not r["live_enabled"]:
+            problems.append("All readiness checks pass, but live sending has not been enabled by the owner.")
+            mode, label = "ready_not_enabled", "Live mail ready, not enabled"
+        else:
+            mode, label = "live", "Live mail: messages go to real recipients through your provider"
     if sender.global_pause:
         label = "Mail paused: nothing will be submitted until you resume"
     return {

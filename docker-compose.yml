@@ -16,6 +16,13 @@ x-api-env: &api-env
   MAIL_DAILY_LIMIT: ${MAIL_DAILY_LIMIT:-10}
   SEND_WINDOW: ${SEND_WINDOW:-}
   DEV_FAULT_UNCERTAIN_RECIPIENTS: ${DEV_FAULT_UNCERTAIN_RECIPIENTS:-}
+  MAIL_CREDENTIALS_KEY: ${MAIL_CREDENTIALS_KEY:-}
+  IMAP_HOST: ${IMAP_HOST:-imap-fixture}
+  IMAP_PORT: ${IMAP_PORT:-1143}
+  IMAP_SECURITY: ${IMAP_SECURITY:-none}
+  IMAP_USERNAME: ${IMAP_USERNAME:-}
+  IMAP_PASSWORD: ${IMAP_PASSWORD:-fixture}
+  IMAP_SYNC_SECONDS: ${IMAP_SYNC_SECONDS:-30}
 
 services:
   db:
@@ -37,6 +44,19 @@ services:
     image: axllent/mailpit:latest
     ports:
       - "127.0.0.1:8025:8025"   # web UI to inspect captured mail
+    restart: unless-stopped
+
+  imap-fixture:
+    # Read-only IMAP view of Mailpit for the local reply/bounce test path. Not published on the host.
+    image: python:3.12-slim
+    command: ["python", "-u", "/srv/server.py"]
+    environment:
+      MAILPIT_API: http://mailpit:8025
+      IMAP_FIXTURE_PASSWORD: ${IMAP_PASSWORD:-fixture}
+    volumes:
+      - ./infra/imap-fixture/server.py:/srv/server.py:ro
+    depends_on:
+      - mailpit
     restart: unless-stopped
 
   migrate:
