@@ -1,0 +1,5 @@
+raison_sociale;enseigne;siren;siret;adresse;code_postal;ville;departement;activite;telephone;email;fonction;fuseau;langue;pays
+Garage Martin Fictif SARL;Garage Martin (fictif);900000201;90000020100015;12 rue de l'Exemple;26000;Valence;Drôme;Réparation automobile;+33 4 00 00 00 01;contact@garage-martin.example;Gérant;Europe/Paris;fr;FR
+Atelier Mécanique Imaginaire EURL;Atelier Mécanique Imaginaire;900000202;90000020200013;3 avenue Fictive;26100;Romans-sur-Isère;Drôme;Réparation automobile;+33 4 00 00 00 02;atelier@mecanique-imaginaire.example;Gérante;Europe/Paris;fr;FR
+Pneus et Freins Inventés SAS;Pneus et Freins Inventés;900000203;90000020300011;8 chemin du Test;26200;Montélimar;Drôme;Entretien et réparation;+33 4 00 00 00 03;;;Europe/Paris;fr;FR
+Carrosserie Exemplaire SARL;Carrosserie Exemplaire;900000204;90000020400019;1 place Démo;07000;Privas;Ardèche;Carrosserie;+33 4 00 00 00 04;bonjour@carrosserie-exemplaire.example;Gérant;Europe/Paris;fr;FR

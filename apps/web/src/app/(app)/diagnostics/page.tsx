@@ -1,0 +1,47 @@
+"use client";
+import { useState } from "react";
+import { api } from "@/lib/api";
+import { ActionButton, Badge, Card, Dt, ErrorBox, Field, Loading, PageHeader, StateBadge, useLoad } from "@/components/ui";
+
+export default function Diagnostics() {
+  const { data, error, loading, reload } = useLoad(() => api("/diagnostics"));
+  const [url, setUrl] = useState("");
+  const [res, setRes] = useState<any>(null);
+  if (loading && !data) return <Loading />;
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  const d = data as any;
+  return (
+    <>
+      <PageHeader title="Diagnostics" sub="What is running, what is configured, and what is not." actions={<ActionButton small onAction={async () => reload()}>Refresh</ActionButton>} />
+      <div className="grid2">
+        <Card title="Runtime">
+          <dl className="kv"><dt>Environment</dt><dd>{d.app_env}</dd><dt>Database</dt><dd><Badge tone="good">{d.database}</Badge></dd></dl>
+          <h3>Workers</h3>
+          {d.workers.length === 0 ? <p className="notice">No worker heartbeat recorded. Scheduled mail will not be sent.</p> : (
+            <ul>{d.workers.map((w: any) => <li key={w.id}>{w.alive ? <Badge tone="good">alive</Badge> : <Badge tone="bad">stale</Badge>} {w.id} — <Dt value={w.seen_at} /></li>)}</ul>
+          )}
+          {d.older_workers > 0 && <p className="muted">{d.older_workers} older worker record(s) from previous restarts hidden.</p>}
+        </Card>
+        <Card title="Mail">
+          <p><StateBadge state={d.mail.transport.paused ? "paused" : d.mail.transport.mode} /> {d.mail.transport.label}</p>
+          <dl className="kv">
+            <dt>SMTP</dt><dd>{d.mail.smtp_host || "—"}:{d.mail.smtp_port} ({d.mail.smtp_security})</dd>
+            <dt>Daily limit</dt><dd>{d.mail.daily_limit}</dd><dt>Send window</dt><dd>{d.mail.send_window}</dd>
+            <dt>Oldest scheduled</dt><dd>{d.mail.oldest_scheduled ? <Dt value={d.mail.oldest_scheduled} /> : "—"}</dd>
+          </dl>
+          <p>{Object.entries(d.mail.outbox_states).map(([k, v]) => <Badge key={k}>{k}: {String(v)}</Badge>)}</p>
+          <p className="muted">{d.inbox.imap}</p>
+        </Card>
+      </div>
+      <Card title="Not yet configured">
+        <ul><li>{d.website_checks}</li><li>{d.backups}</li></ul>
+        <p className="muted">Limits: import {d.limits.import_max_bytes} bytes / {d.limits.import_max_rows} rows; page size {d.limits.page_size_max}.</p>
+      </Card>
+      <Card title="URL safety check (no request is made)">
+        <div className="row"><Field label="URL"><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://garage.example" /></Field>
+          <ActionButton onAction={async () => setRes(await api("/tools/url-safety", { method: "POST", json: { url } }))}>Check</ActionButton></div>
+        {res && <p>{res.allowed ? <Badge tone="good">allowed</Badge> : <Badge tone="bad">blocked</Badge>} {res.message}</p>}
+      </Card>
+    </>
+  );
+}
