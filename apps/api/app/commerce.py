@@ -361,6 +361,9 @@ def proposal_transition(db: Session, ws, actor, p: Proposal, action: str, payloa
         db.flush()
         for i, m in enumerate(MILESTONES):
             db.add(Task(workspace_id=ws, project_id=project.id, title=m, kind="milestone", milestone_order=i, is_fixture=p.is_fixture))
+        from .delivery import seed_content
+
+        seed_content(db, project)
         if p.deposit_amount > 0:
             db.add(Invoice(workspace_id=ws, project_id=project.id, proposal_id=p.id, kind="deposit", currency=p.currency,
                            net_amount=p.deposit_amount, tax_amount=ZERO, total=p.deposit_amount, status="draft",
@@ -377,9 +380,14 @@ def payment_readiness(db: Session, ws) -> PaymentReadiness | None:
     return db.scalar(select(PaymentReadiness).where(PaymentReadiness.workspace_id == ws))
 
 
+CONTRACT_KINDS = ("deposit", "balance", "other", "change")  # care invoices belong to the care plan, not the build contract
+
+
 def create_balance_invoice(db: Session, ws, actor, project: Project) -> Invoice:
+    # The balance covers the accepted proposal only; accepted change requests are invoiced on their own.
     invoiced = db.scalar(select(func.coalesce(func.sum(Invoice.total), 0)).where(
-        Invoice.project_id == project.id, Invoice.status != "void")) or ZERO
+        Invoice.project_id == project.id, Invoice.status != "void",
+        Invoice.kind.in_(("deposit", "balance", "other")))) or ZERO
     remaining = project.contract_total - Decimal(invoiced)
     if remaining <= 0:
         raise DomainError("nothing_to_invoice", "The contract total is already fully invoiced.", 409)
@@ -562,6 +570,16 @@ def project_transition(db: Session, ws, actor, project: Project, to: str, reason
         return project
     if to not in PROJECT_TRANSITIONS.get(project.status, set()):
         raise DomainError("bad_transition", f"A {project.status} project cannot move to {to}.", 409)
+    if to == "active" and project.status in ("ready", "paused"):
+        from .delivery import content_status
+
+        cs = content_status(db, project)
+        if not cs["ready"] and not project.content_override_reason:
+            if not (reason or "").strip():
+                raise DomainError("content_not_ready",
+                                  "Content is not ready (" + ("; ".join(cs["outstanding"]) or "no content checklist")
+                                  + "). Record a reason to start anyway.", 409, {"outstanding": cs["outstanding"]})
+            project.content_override_reason = reason
     if to == "completed":
         outstanding = project_financials(db, project)["outstanding_total"]
         if outstanding > 0 and not (reason or "").strip():
@@ -578,14 +596,20 @@ def project_transition(db: Session, ws, actor, project: Project, to: str, reason
 
 
 def project_financials(db: Session, project: Project) -> dict[str, Any]:
-    invoices = db.scalars(select(Invoice).where(Invoice.project_id == project.id, Invoice.status != "void")).all()
+    from .delivery import accepted_changes_total
+
+    invoices = db.scalars(select(Invoice).where(Invoice.project_id == project.id, Invoice.status != "void",
+                                                Invoice.kind.in_(CONTRACT_KINDS))).all()
     issued = [i for i in invoices if i.status == "issued"]
     issued_outstanding = sum((invoice_balance(db, i)["outstanding"] for i in issued), ZERO)
     drafts = sum((i.total for i in invoices if i.status == "draft"), ZERO)
-    uninvoiced = max(project.contract_total - sum((i.total for i in invoices), ZERO), ZERO)
-    # Not yet collected = unpaid issued invoices + draft invoices + contract value not yet invoiced.
+    changes = accepted_changes_total(db, project)
+    agreed = project.contract_total + changes
+    uninvoiced = max(agreed - sum((i.total for i in invoices), ZERO), ZERO)
+    # Not yet collected = unpaid issued invoices + draft invoices + agreed value not yet invoiced.
     return {"outstanding_total": issued_outstanding + drafts + uninvoiced, "uninvoiced": uninvoiced,
-            "issued_outstanding": issued_outstanding, "draft_invoices": drafts}
+            "issued_outstanding": issued_outstanding, "draft_invoices": drafts,
+            "accepted_changes": changes, "agreed_total": agreed}
 
 
 # --------------------------------------------------------------------------- time and expenses
@@ -630,17 +654,35 @@ def edit_time(db: Session, ws, actor, te: TimeEntry, minutes: int, reason: str) 
 
 
 def add_expense(db: Session, ws, actor, payload: dict[str, Any]) -> Expense:
-    project = db.scalar(select(Project).where(Project.id == uuid.UUID(str(payload.get("project_id"))), Project.workspace_id == ws))
-    if project is None:
-        raise NotFound("Project")
+    """A project expense (direct delivery cost) or a prospect-only expense (acquisition cost, even without a sale)."""
+    from .models import EXPENSE_CATEGORIES
+
+    project = opp = None
+    if payload.get("project_id"):
+        project = db.scalar(select(Project).where(Project.id == uuid.UUID(str(payload["project_id"])), Project.workspace_id == ws))
+        if project is None:
+            raise NotFound("Project")
+    elif payload.get("opportunity_id"):
+        opp = db.scalar(select(Opportunity).where(Opportunity.id == uuid.UUID(str(payload["opportunity_id"])),
+                                                  Opportunity.workspace_id == ws))
+        if opp is None:
+            raise NotFound("Prospect")
+    else:
+        raise DomainError("subject_required", "Link the expense to a project or a prospect.", 422)
+    category = payload.get("category") or "other"
+    if category not in EXPENSE_CATEGORIES:
+        raise DomainError("invalid_category", "Choose an expense category.", 422)
     amount = money(dec(payload.get("amount"), "amount"))
     if amount <= 0:
         raise DomainError("invalid_amount", "Expense must be positive.", 422)
-    ex = Expense(workspace_id=ws, project_id=project.id, opportunity_id=project.opportunity_id,
-                 currency=check_currency(payload.get("currency") or project.currency), amount=amount,
+    currency = payload.get("currency") or (project.currency if project else "")
+    ex = Expense(workspace_id=ws, project_id=project.id if project else None,
+                 opportunity_id=project.opportunity_id if project else opp.id,
+                 currency=check_currency(currency), amount=amount, category=category,
+                 evidence_note=(payload.get("evidence_note") or "").strip() or None,
                  description=(payload.get("description") or "").strip() or "Expense",
                  incurred_on=date.fromisoformat(payload["incurred_on"]) if payload.get("incurred_on") else utcnow().date(),
-                 is_fixture=project.is_fixture)
+                 is_fixture=(project or opp).is_fixture)
     db.add(ex)
     db.flush()
     audit(db, ws, actor, "expense.recorded", "expense", ex.id, details={"amount": str(amount), "currency": ex.currency})
@@ -669,7 +711,9 @@ def economics(db: Session, ws, project: Project) -> dict[str, Any]:
             per[pe.currency]["cash_received_net"] += pe.net_amount
         else:
             per[pe.currency]["cash_received_net"] -= pe.gross_amount
-    expenses = db.scalars(select(Expense).where(Expense.project_id == project.id)).all()
+    # Direct delivery costs plus acquisition costs recorded on the same prospect, each counted once.
+    expenses = db.scalars(select(Expense).where(Expense.workspace_id == ws, (Expense.project_id == project.id) | (
+        Expense.project_id.is_(None) & (Expense.opportunity_id == project.opportunity_id)))).all()
     for ex in expenses:
         per[ex.currency]["direct_expenses"] += ex.amount
     minutes = db.scalar(select(func.coalesce(func.sum(TimeEntry.minutes), 0)).where(
@@ -702,8 +746,91 @@ def economics(db: Session, ws, project: Project) -> dict[str, Any]:
     return {
         "currency_results": out_curr, "hours": str(hours.quantize(Decimal("0.01"))), "minutes_by_category": by_cat,
         "contract_total": str(project.contract_total), "currency": project.currency,
+        "accepted_changes": money_str(fin["accepted_changes"]), "agreed_total": money_str(fin["agreed_total"]),
         "outstanding_total": money_str(fin["outstanding_total"]), "uninvoiced": money_str(fin["uninvoiced"]), "issued_outstanding": money_str(fin["issued_outstanding"]), "draft_invoices": money_str(fin["draft_invoices"]),
         "deposit": {k: (money_str(v) if isinstance(v, Decimal) else v) for k, v in deposit_status(db, project).items()},
         "basis": "Contribution before fixed overhead, income tax and imputed owner compensation. Hours include acquisition and delivery time linked to this prospect/project, each entry once.",
         "warnings": warnings,
     }
+
+
+# --------------------------------------------------------------------------- reconciliation (Phase 4)
+def reverse_payment(db: Session, ws, actor, pe: PaymentEntry, reason: str | None) -> PaymentEntry:
+    """A verified entry that did not hold (returned transfer, chargeback, recorded in error) stays in the ledger as reversed.
+
+    Its allocations stop counting toward settlement and contribution; nothing is deleted.
+    """
+    if pe.status != "verified":
+        raise DomainError("bad_transition", "Only a verified entry can be reversed. Reject an unverified one instead.", 409)
+    if not (reason or "").strip():
+        raise DomainError("reason_required", "Explain why the entry is reversed (e.g. transfer returned by the bank).", 422)
+    pe.status, pe.reversed_at, pe.reversed_by, pe.reversal_reason = "reversed", utcnow(), actor, reason.strip()
+    audit(db, ws, actor, "payment.reversed", "payment_entry", pe.id, reason=reason)
+    _refresh_for_payment(db, pe)
+    for inv_id in db.scalars(select(PaymentAllocation.invoice_id).where(PaymentAllocation.payment_entry_id == pe.id)).all():
+        refresh_project_readiness(db, db.get(Project, db.get(Invoice, inv_id).project_id))
+    return pe
+
+
+def void_invoice(db: Session, ws, actor, inv: Invoice, reason: str | None) -> Invoice:
+    if inv.status == "void":
+        raise DomainError("bad_transition", "This invoice is already void.", 409)
+    if not (reason or "").strip():
+        raise DomainError("reason_required", "Explain why the invoice is voided.", 422)
+    has_alloc = db.scalar(select(func.count()).select_from(PaymentAllocation).join(
+        PaymentEntry, PaymentEntry.id == PaymentAllocation.payment_entry_id).where(
+        PaymentAllocation.invoice_id == inv.id, PaymentEntry.status == "verified")) or 0
+    if has_alloc:
+        raise DomainError("invoice_has_payments",
+                          "Verified payments are allocated to this invoice. Record a refund or reverse the payment instead.", 409)
+    inv.status, inv.void_reason, inv.voided_at = "void", reason.strip(), utcnow()  # its number stays used
+    audit(db, ws, actor, "invoice.voided", "invoice", inv.id, reason=reason, details={"invoice_no": inv.invoice_no})
+    refresh_project_readiness(db, db.get(Project, inv.project_id))
+    return inv
+
+
+def reconciliation(db: Session, ws) -> dict[str, Any]:
+    """Per-currency ledger reconciliation. Every figure is derived from ledger rows; currencies are never summed."""
+    cur: dict[str, dict[str, Decimal]] = defaultdict(lambda: defaultdict(lambda: ZERO))
+    unallocated = []
+    for pe in db.scalars(select(PaymentEntry).where(PaymentEntry.workspace_id == ws)).all():
+        c = cur[pe.currency]
+        if pe.status != "verified":
+            c[f"{pe.status}_count"] += 1
+            continue
+        allocated = Decimal(db.scalar(select(func.coalesce(func.sum(PaymentAllocation.amount), 0)).where(
+            PaymentAllocation.payment_entry_id == pe.id)) or 0)
+        if pe.entry_type == "receipt":
+            c["receipts_gross"] += pe.gross_amount
+            c["receipts_allocated"] += allocated
+        else:
+            c["refunds_gross"] += pe.gross_amount
+            c["refunds_allocated"] += allocated
+        c["fees_withheld"] += pe.fee_amount
+        c["net_cash"] += pe.net_amount if pe.entry_type == "receipt" else -(pe.gross_amount + pe.fee_amount)
+        if pe.gross_amount - allocated > 0:
+            unallocated.append({"id": str(pe.id), "entry_type": pe.entry_type, "currency": pe.currency,
+                                "unallocated": money_str(pe.gross_amount - allocated), "received_on": pe.received_on.isoformat(),
+                                "reference": pe.reference, "project_id": str(pe.project_id) if pe.project_id else None})
+    overdue = []
+    today = utcnow().date()
+    for inv in db.scalars(select(Invoice).where(Invoice.workspace_id == ws, Invoice.status == "issued")).all():
+        bal = invoice_balance(db, inv)
+        c = cur[inv.currency]
+        c["invoiced_total"] += inv.total
+        c["invoices_settled"] += bal["settled"]
+        c["invoices_outstanding"] += bal["outstanding"]
+        if bal["outstanding"] > 0 and inv.due_on and inv.due_on < today:
+            overdue.append({"invoice_no": inv.invoice_no, "currency": inv.currency, "outstanding": money_str(bal["outstanding"]),
+                            "due_on": inv.due_on.isoformat(), "project_id": str(inv.project_id)})
+    out = {}
+    for code, c in cur.items():
+        # Allocations are the only link between ledger and invoices, so these two figures must agree.
+        expected = c["receipts_allocated"] - c["refunds_allocated"]
+        out[code] = {k: (money_str(v) if not k.endswith("_count") else int(v)) for k, v in c.items()} | {
+            "balanced": expected == c["invoices_settled"],
+            "check": f"receipts allocated − refunds allocated = {money_str(expected)}; invoices settled = {money_str(c['invoices_settled'])}",
+        }
+    return {"currencies": out, "unallocated": unallocated, "overdue": overdue,
+            "basis": "Gross settlement − withheld fees = net received for receipts. A refund's cash effect is its gross plus any "
+                     "fee you paid to send it. Unverified, rejected and reversed entries are listed but never counted."}

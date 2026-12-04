@@ -86,13 +86,31 @@ Browser test (Playwright with the installed Microsoft Edge, no browser download)
 cd apps/web; npm run e2e
 ```
 
-## Backups (manual until Phase 4)
+## Backup and restore
+
+The `backup` tool service (postgres image, `tools` profile) writes dumps to `./backups` (git-ignored: dumps contain personal data). Each run is recorded and shown on **Data & backups** and **Diagnostics**.
 
 ```powershell
-docker compose exec -T db pg_dump -U caw -d caw -Fc > caw-backup.dump
+docker compose run --rm backup backup
 ```
 
-Restore into an empty database with `pg_restore -U caw -d caw --clean`.
+The command prints the file name (`caw-YYYYMMDD-HHMMSS.dump`) and writes a `.sha256` file and a `.counts.json` file next to it. Then rehearse the restore: the dump is restored into a fresh scratch database, and the row counts of the key tables plus a hash of every suppression key must match.
+
+```powershell
+docker compose run --rm backup verify caw-YYYYMMDD-HHMMSS.dump
+```
+
+To restore onto a fresh installation, first stop the writers (`docker compose stop api worker`), then run the restore, which replaces the database:
+
+```powershell
+docker compose run --rm backup restore caw-YYYYMMDD-HHMMSS.dump --yes-replace-database
+```
+
+Then start the writers again (`docker compose up -d api worker`). Copy dumps off the machine, encrypted. When moving to another system instead, export the **Full data bundle** on Data & backups and import its suppressions first:
+
+```powershell
+docker compose exec api python -m app.cli import-suppressions /path/to/caw-full-json.json
+```
 
 ## Repository layout
 

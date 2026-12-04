@@ -127,3 +127,19 @@ input:disabled, textarea:disabled, select:disabled { background: #f1f3f6; color:
 .checklist li { display: block; }
 .pre { white-space: pre-wrap; font-size: 12px; background: var(--bg); padding: 8px; border-radius: 6px; overflow: auto; }
 .row.wrap { flex-wrap: wrap; }
+
+/* Phase 4 */
+.timer-bar { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface, #fff); }
+.timer-bar .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted, #999); }
+.timer-bar .dot.on { background: #1a8f4e; animation: caw-pulse 1.6s infinite; }
+@keyframes caw-pulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .timer-bar .dot.on { animation: none; } }
+.checklist { list-style: none; padding: 0; margin: 8px 0; }
+.checklist li { padding: 3px 0; }
+.checklist li.ok::before { content: "✓ "; color: #1a8f4e; font-weight: 600; }
+.checklist li.todo::before { content: "○ "; color: var(--muted, #999); }
+.cohort td.rate { color: var(--muted, #666); font-size: 0.85em; }
+.card.inset { background: transparent; box-shadow: none; border: 1px dashed var(--border); padding: 10px; margin: 8px 0; }
+dl.compact { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0; }
+dl.compact dt { color: var(--muted, #666); }
+dl.compact dd { margin: 0; }

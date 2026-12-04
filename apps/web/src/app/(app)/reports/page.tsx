@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
+import { useState } from "react";
 import { api } from "@/lib/api";
-import { Card, ErrorBox, Fixture, Loading, PageHeader, useLoad } from "@/components/ui";
+import { Badge, Card, ErrorBox, Fixture, Loading, PageHeader, Tabs, useLoad } from "@/components/ui";
 
 export default function Reports() {
   const funnel = useLoad(() => api("/reports/funnel"));
@@ -41,6 +42,43 @@ export default function Reports() {
           )}
         </Card>
       </div>
+      <Cohorts />
     </>
+  );
+}
+
+const DIMS = [{ key: "channel", label: "Channel" }, { key: "niche", label: "Niche" }, { key: "market", label: "Market" }, { key: "month", label: "First-contact month" }];
+
+function Cohorts() {
+  const [by, setBy] = useState("channel");
+  const [fixtures, setFixtures] = useState(true);
+  const { data, error, loading } = useLoad(() => api(`/reports/cohorts?by=${by}&fixtures=${fixtures}`), [by, fixtures]);
+  const r = data as any;
+  return (
+    <Card title="Cohorts" actions={<label className="row"><input type="checkbox" checked={fixtures} onChange={(e) => setFixtures(e.target.checked)} /> include demo records</label>}>
+      <Tabs tabs={DIMS} active={by} onChange={setBy} />
+      {loading && !r ? <Loading /> : error ? <ErrorBox error={error} /> : r.rows.length === 0 ? <p className="muted">No prospects yet.</p> : (
+        <>
+          <div className="table-wrap"><table className="cohort">
+            <thead><tr><th>{r.dimension_label}</th><th className="num">n</th>{r.steps.slice(1).map((s: any) => <th key={s.key} className="num" title={s.label}>{s.label}</th>)}<th className="num">Hours</th><th>Contribution</th></tr></thead>
+            <tbody>{r.rows.map((row: any) => (
+              <tr key={row.key}>
+                <td>{row.key} {row.sample !== "ok" && <Badge tone="warn" title={`Fewer than ${row.sample === "too_small" ? r.thresholds.too_small : r.thresholds.small} prospects`}>{row.sample === "too_small" ? "too small for rates" : "small sample"}</Badge>}
+                  {row.fixtures > 0 && <Badge>{row.fixtures} demo</Badge>}</td>
+                <td className="num">{row.denominator}</td>
+                {r.steps.slice(1).map((s: any) => (
+                  <td key={s.key} className="num">{row.counts[s.key]}{row.sample !== "too_small" && row.denominator > 0 &&
+                    <div className="rate">{Math.round((row.counts[s.key] / row.denominator) * 100)}%</div>}</td>))}
+                <td className="num">{row.hours}</td>
+                <td>{Object.keys(row.currencies).length === 0 ? <span className="muted">no verified money</span> : Object.entries(row.currencies).map(([cur, v]: any) => (
+                  <div key={cur}>{v.contribution} {cur} <span className="muted">({v.per_actual_hour ?? "unknown"}/h)</span></div>))}
+                  {row.warnings.map((w: string) => <div key={w} className="muted">{w}</div>)}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>
+          <p className="muted">{r.basis}</p>
+        </>
+      )}
+    </Card>
   );
 }

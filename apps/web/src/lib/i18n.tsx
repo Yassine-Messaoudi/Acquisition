@@ -15,6 +15,7 @@ const dict: Record<string, { en: string; fr: string }> = {
   "nav.projects": { en: "Projects", fr: "Projets" },
   "nav.payments": { en: "Payments", fr: "Paiements" },
   "nav.reports": { en: "Reports", fr: "Rapports" },
+  "nav.data": { en: "Data & backups", fr: "Données et sauvegardes" },
   "nav.setup": { en: "Setup", fr: "Configuration" },
   "nav.diagnostics": { en: "Diagnostics", fr: "Diagnostic" },
   "action.signout": { en: "Sign out", fr: "Se déconnecter" },

@@ -20,6 +20,7 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -448,6 +449,8 @@ class Opportunity(IdMixin, Base):
     scale_evidence_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
     # Operator overrides of rubric components: {key: {awarded, reason, by, at}}; reapplied on recalculation.
     qualification_overrides: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
+    erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    erasure_reason: Mapped[str | None] = mapped_column(Text)
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -915,6 +918,10 @@ class Project(IdMixin, Base):
     deposit_required: Mapped[Decimal] = mapped_column(MONEY)
     deposit_waiver_reason: Mapped[str | None] = mapped_column(Text)
     content_ready: Mapped[bool] = mapped_column(Boolean, default=False)
+    content_override_reason: Mapped[str | None] = mapped_column(Text)
+    client_accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    client_acceptance_method: Mapped[str | None] = mapped_column(String(30))
+    client_acceptance_evidence: Mapped[str | None] = mapped_column(Text)
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
 
@@ -925,12 +932,15 @@ class Invoice(IdMixin, Base):
         UniqueConstraint("workspace_id", "invoice_no"),
         CheckConstraint("status in ('draft','issued','void')", name="invoice_status"),
         CheckConstraint("net_amount >= 0 AND tax_amount >= 0", name="invoice_nonneg"),
+        CheckConstraint("kind in ('deposit','balance','other','change','care','care_extra')", name="invoice_kind"),
+        Index("uq_invoice_care_period", "care_plan_id", "period_start", unique=True,
+              postgresql_where=text("kind = 'care' AND status <> 'void'")),
     )
     workspace_id: Mapped[uuid.UUID] = ws_fk()
     project_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("projects.id"), index=True)
     proposal_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("proposals.id"))
     invoice_no: Mapped[str | None] = mapped_column(String(40))
-    kind: Mapped[str] = mapped_column(String(20))  # deposit|balance|other
+    kind: Mapped[str] = mapped_column(String(20))  # deposit|balance|other|change|care|care_extra
     currency: Mapped[str] = mapped_column(String(3))
     net_amount: Mapped[Decimal] = mapped_column(MONEY)
     tax_amount: Mapped[Decimal] = mapped_column(MONEY)
@@ -939,6 +949,12 @@ class Invoice(IdMixin, Base):
     issued_on: Mapped[date | None] = mapped_column(Date)
     due_on: Mapped[date | None] = mapped_column(Date)
     snapshot: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    care_plan_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("care_plans.id"), index=True)
+    change_request_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("change_requests.id"))
+    period_start: Mapped[date | None] = mapped_column(Date)
+    period_end: Mapped[date | None] = mapped_column(Date)
+    void_reason: Mapped[str | None] = mapped_column(Text)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -966,6 +982,9 @@ class PaymentEntry(IdMixin, Base):
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     verified_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
     recorded_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    reversed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    reversed_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    reversal_reason: Mapped[str | None] = mapped_column(Text)
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
@@ -982,13 +1001,15 @@ class PaymentAllocation(IdMixin, Base):
 # --------------------------------------------------------------------------- delivery
 class Task(IdMixin, Base):
     __tablename__ = "tasks"
+    __table_args__ = (CheckConstraint("status in ('todo','doing','done','not_applicable')", name="task_status"),)
     workspace_id: Mapped[uuid.UUID] = ws_fk()
     project_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("projects.id"), index=True)
     opportunity_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("opportunities.id"), index=True)
     title: Mapped[str] = mapped_column(Text)
     kind: Mapped[str] = mapped_column(String(30), default="general")  # milestone|reply_needed|general
     milestone_order: Mapped[int | None] = mapped_column(Integer)
-    status: Mapped[str] = mapped_column(String(20), default="todo")  # todo|doing|done
+    status: Mapped[str] = mapped_column(String(20), default="todo")  # todo|doing|done|not_applicable
+    status_reason: Mapped[str | None] = mapped_column(Text)
     due_on: Mapped[date | None] = mapped_column(Date)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
@@ -1018,12 +1039,216 @@ class TimeEntry(IdMixin, Base):
 
 class Expense(IdMixin, Base):
     __tablename__ = "expenses"
-    __table_args__ = (CheckConstraint("amount > 0", name="expense_positive"),)
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="expense_positive"),
+        CheckConstraint("project_id IS NOT NULL OR opportunity_id IS NOT NULL", name="expense_has_subject"),
+    )
     workspace_id: Mapped[uuid.UUID] = ws_fk()
     project_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("projects.id"), index=True)
     opportunity_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("opportunities.id"))
     currency: Mapped[str] = mapped_column(String(3))
     amount: Mapped[Decimal] = mapped_column(MONEY)
     description: Mapped[str] = mapped_column(Text)
+    category: Mapped[str] = mapped_column(String(30), default="other", server_default="other")
+    evidence_note: Mapped[str | None] = mapped_column(Text)
     incurred_on: Mapped[date] = mapped_column(Date)
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+# --------------------------------------------------------------------------- Phase 4: delivery operations and learning
+EXPENSE_CATEGORIES = ("hosting", "domain", "software", "subcontractor", "stock_media", "travel", "advertising", "other")
+
+
+class ChangeRequest(IdMixin, Base):
+    """Work outside the accepted proposal. Never edits the proposal; an accepted priced change is invoiced separately."""
+    __tablename__ = "change_requests"
+    __table_args__ = (
+        UniqueConstraint("project_id", "number"),
+        CheckConstraint("status in ('proposed','accepted','declined','withdrawn')", name="cr_status"),
+        CheckConstraint("price >= 0 AND est_hours >= 0", name="cr_nonneg"),
+    )
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    project_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("projects.id"), index=True)
+    number: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text)
+    est_hours: Mapped[Decimal] = mapped_column(Numeric(8, 2))
+    price: Mapped[Decimal] = mapped_column(MONEY)
+    currency: Mapped[str] = mapped_column(String(3))
+    status: Mapped[str] = mapped_column(String(20), default="proposed")
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    decision_method: Mapped[str | None] = mapped_column(String(30))
+    decision_evidence: Mapped[str | None] = mapped_column(Text)
+    created_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class ContentItem(IdMixin, Base):
+    __tablename__ = "content_items"
+    __table_args__ = (
+        CheckConstraint("status in ('requested','received','accepted','not_needed')", name="content_status"),
+        CheckConstraint("kind in ('business_details','text','image','logo','access','other')", name="content_kind"),
+    )
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    project_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("projects.id"), index=True)
+    label: Mapped[str] = mapped_column(String(300))
+    kind: Mapped[str] = mapped_column(String(30))
+    required: Mapped[bool] = mapped_column(Boolean, default=True)
+    status: Mapped[str] = mapped_column(String(20), default="requested")
+    due_on: Mapped[date | None] = mapped_column(Date)
+    received_on: Mapped[date | None] = mapped_column(Date)
+    # Imagery and logos need a recorded right to use them before acceptance.
+    use_basis: Mapped[str | None] = mapped_column(String(30))  # client_owned|client_licensed|supplier_licensed|created_for_client
+    use_basis_note: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class RevisionRound(IdMixin, Base):
+    __tablename__ = "revision_rounds"
+    __table_args__ = (UniqueConstraint("project_id", "round_no"),
+                      CheckConstraint("status in ('open','done')", name="revision_status"))
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    project_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("projects.id"), index=True)
+    round_no: Mapped[int] = mapped_column(Integer)
+    summary: Mapped[str] = mapped_column(Text)
+    requested_on: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(10), default="open")
+    within_allowance: Mapped[bool] = mapped_column(Boolean)
+    change_request_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("change_requests.id"))
+    overage_reason: Mapped[str | None] = mapped_column(Text)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class Handover(IdMixin, Base):
+    __tablename__ = "handovers"
+    __table_args__ = (CheckConstraint("care_decision in ('undecided','care_plan','none')", name="handover_care"),)
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    project_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("projects.id"), unique=True)
+    domain_owner: Mapped[str | None] = mapped_column(Text)
+    hosting_owner: Mapped[str | None] = mapped_column(Text)
+    access_confirmed: Mapped[bool] = mapped_column(Boolean, default=False)
+    backup_location: Mapped[str | None] = mapped_column(Text)
+    guide_delivered: Mapped[bool] = mapped_column(Boolean, default=False)
+    care_decision: Mapped[str] = mapped_column(String(20), default="undecided")
+    notes: Mapped[str | None] = mapped_column(Text)
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    completed_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class CarePlan(IdMixin, Base):
+    """A written maintenance agreement. Periods produce draft invoices and review tasks; nothing is charged silently."""
+    __tablename__ = "care_plans"
+    __table_args__ = (
+        CheckConstraint("status in ('draft','active','cancelled')", name="care_status"),
+        CheckConstraint("cadence in ('monthly','quarterly','yearly')", name="care_cadence"),
+        CheckConstraint("price >= 0 AND included_minutes >= 0", name="care_nonneg"),
+    )
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    project_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("projects.id"), index=True)
+    status: Mapped[str] = mapped_column(String(20), default="draft")
+    duties: Mapped[str] = mapped_column(Text)
+    response_expectation: Mapped[str] = mapped_column(Text)
+    included_minutes: Mapped[int] = mapped_column(Integer)
+    exclusions: Mapped[str] = mapped_column(Text)
+    cadence: Mapped[str] = mapped_column(String(20))
+    price: Mapped[Decimal] = mapped_column(MONEY)
+    currency: Mapped[str] = mapped_column(String(3))
+    starts_on: Mapped[date] = mapped_column(Date)
+    renewal_terms: Mapped[str] = mapped_column(Text)
+    cancellation_terms: Mapped[str] = mapped_column(Text)
+    subscriptions_owner: Mapped[str] = mapped_column(Text)
+    agreement_evidence: Mapped[str | None] = mapped_column(Text)
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ends_on: Mapped[date | None] = mapped_column(Date)
+    cancel_reason: Mapped[str | None] = mapped_column(Text)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class CareOverageDecision(IdMixin, Base):
+    __tablename__ = "care_overage_decisions"
+    __table_args__ = (UniqueConstraint("care_plan_id", "period_start"),
+                      CheckConstraint("decision in ('bill_separately','absorbed','scope_change')", name="care_overage_decision"))
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    care_plan_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("care_plans.id"), index=True)
+    period_start: Mapped[date] = mapped_column(Date)
+    over_minutes: Mapped[int] = mapped_column(Integer)
+    decision: Mapped[str] = mapped_column(String(20))
+    amount: Mapped[Decimal | None] = mapped_column(MONEY)
+    reason: Mapped[str] = mapped_column(Text)
+    invoice_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("invoices.id"))
+    decided_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+
+
+class WorkTimer(IdMixin, Base):
+    """At most one timer per user; it survives reloads and can be paused. Stopping logs an actual time entry."""
+    __tablename__ = "work_timers"
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    user_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("users.id"), unique=True)
+    opportunity_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("opportunities.id"))
+    project_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("projects.id"))
+    category: Mapped[str] = mapped_column(String(30))
+    note: Mapped[str | None] = mapped_column(Text)
+    running_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # NULL = paused
+    accumulated_seconds: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class ExportJob(IdMixin, Base):
+    __tablename__ = "export_jobs"
+    __table_args__ = (
+        CheckConstraint("status in ('queued','running','done','failed','expired')", name="export_status"),
+        CheckConstraint("kind in ('full_json','prospects_csv','suppressions_csv','ledger_csv')", name="export_kind"),
+        Index("ix_export_ready", "status", "created_at"),
+    )
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    kind: Mapped[str] = mapped_column(String(30))
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    error: Mapped[str | None] = mapped_column(Text)
+    filename: Mapped[str | None] = mapped_column(String(200))
+    content_type: Mapped[str | None] = mapped_column(String(80))
+    content: Mapped[bytes | None] = mapped_column(LargeBinary)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    size_bytes: Mapped[int | None] = mapped_column(Integer)
+    row_counts: Mapped[dict[str, int] | None] = mapped_column(JSONB)
+
+
+class RetentionPolicy(IdMixin, Base):
+    __tablename__ = "retention_policies"
+    __table_args__ = (UniqueConstraint("workspace_id", "data_class"),
+                      CheckConstraint("keep_days IS NULL OR keep_days >= 1", name="retention_keep_days"))
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    data_class: Mapped[str] = mapped_column(String(40))
+    keep_days: Mapped[int | None] = mapped_column(Integer)  # NULL = keep; nothing runs for this class
+    basis: Mapped[str | None] = mapped_column(Text)
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+
+
+class RetentionRun(IdMixin, Base):
+    __tablename__ = "retention_runs"
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    trigger: Mapped[str] = mapped_column(String(20))  # manual|scheduled
+    counts: Mapped[dict[str, int]] = mapped_column(JSONB)
+    actor: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+
+
+class BackupRun(IdMixin, Base):
+    """Written by the backup tool container (infra/backup). Not workspace-scoped: a dump covers the whole database."""
+    __tablename__ = "backup_runs"
+    __table_args__ = (CheckConstraint("kind in ('backup','restore_check')", name="backup_kind"),
+                      CheckConstraint("status in ('ok','failed')", name="backup_status"))
+    kind: Mapped[str] = mapped_column(String(20))
+    status: Mapped[str] = mapped_column(String(10))
+    filename: Mapped[str] = mapped_column(String(300))
+    size_bytes: Mapped[int | None] = mapped_column(BigInteger)
+    sha256: Mapped[str | None] = mapped_column(String(64))
+    counts: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    details: Mapped[str | None] = mapped_column(Text)

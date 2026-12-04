@@ -1,13 +1,20 @@
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { ActionButton, Badge, Card, ErrorBox, Field, Fixture, Loading, Money, PageHeader, StateBadge, useLoad } from "@/components/ui";
+import { StartTimer } from "@/components/timer";
+import { AcceptanceAndHandover, ChangeRequests, ContentIntake, Milestones, Revisions } from "./delivery";
+import { CarePlans } from "./care";
 
 export default function ProjectDetail() {
   const { id } = useParams<{ id: string }>();
   const { data, error, loading, reload } = useLoad(() => api(`/projects/${id}`), [id]);
+  useEffect(() => {
+    window.addEventListener("caw-time-logged", reload);
+    return () => window.removeEventListener("caw-time-logged", reload);
+  }, [reload]);
   if (loading && !data) return <Loading />;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const p = data as any;
@@ -17,10 +24,14 @@ export default function ProjectDetail() {
     <>
       <PageHeader title={<>{p.name} <Fixture on={p.is_fixture} /></>}
         sub={<>Contract <Money amount={p.contract_total} currency={p.currency} /> · <Link href={`/prospects/${p.opportunity_id}#proposals`}>proposal v{p.proposal.version_no}</Link></>}
-        actions={<><StateBadge state={p.status} />{p.transitions.map((t: string) => (
+        actions={<><StartTimer projectId={p.id} /><StateBadge state={p.status} />{p.transitions.map((t: string) => (
           <ActionButton key={t} small tone={t === "cancelled" ? "danger" : "default"} onAction={async () => {
             let reason: string | null = null;
             if (t === "completed" && e.outstanding_total !== "0.00") reason = window.prompt(`${e.outstanding_total} ${p.currency} is outstanding. Reason to complete anyway?`);
+            if (t === "active" && !p.content.ready && !p.content.override_reason) {
+              reason = window.prompt(`Content is not ready (${p.content.outstanding.join("; ")}). Reason to start anyway?`);
+              if (!reason) return;
+            }
             await api(`/projects/${id}/transition`, { method: "POST", json: { to: t, reason } });
             reload();
           }}>{t.replaceAll("_", " ")}</ActionButton>
@@ -36,15 +47,22 @@ export default function ProjectDetail() {
             reload();
           }}>Waive/defer deposit…</ActionButton></div>}
         </Card>
-        <Card title="Not yet collected"><p className="stat"><Money amount={e.outstanding_total} currency={p.currency} /></p><p className="muted">Issued unpaid {e.issued_outstanding} · draft invoices {e.draft_invoices} · not invoiced {e.uninvoiced}</p></Card>
+        <Card title="Not yet collected"><p className="stat"><Money amount={e.outstanding_total} currency={p.currency} /></p><p className="muted">Issued unpaid {e.issued_outstanding} · draft invoices {e.draft_invoices} · not invoiced {e.uninvoiced}. Agreed total {e.agreed_total} (incl. accepted changes {e.accepted_changes}); care invoices are separate.</p></Card>
         <Card title="Payment readiness"><StateBadge state={p.payment_readiness} />{p.payment_readiness !== "verified" && <p className="muted">Invoices with payment instructions cannot be issued until readiness is verified in <Link href="/setup">Setup</Link>.</p>}</Card>
       </div>
+      <ContentIntake p={p} reload={reload} />
+      <div className="grid2" style={{ marginTop: 16 }}>
+        <Milestones p={p} reload={reload} />
+        <Revisions p={p} reload={reload} />
+      </div>
+      <ChangeRequests p={p} reload={reload} />
       <Invoices p={p} reload={reload} />
       <Payments p={p} reload={reload} />
       <div className="grid2" style={{ marginTop: 16 }}>
-        <Milestones p={p} reload={reload} />
-        <TimeAndCosts p={p} reload={reload} />
+        <AcceptanceAndHandover p={p} reload={reload} />
+        <CarePlans p={p} reload={reload} />
       </div>
+      <TimeAndCosts p={p} reload={reload} />
       <Card title="Realized economics" className="" >
         <p className="muted">{e.basis}</p>
         {Object.keys(e.currency_results).length === 0 ? <p className="muted">No verified money yet.</p> : (
@@ -67,9 +85,13 @@ function Invoices({ p, reload }: { p: any; reload: () => void }) {
     <Card title="Invoices" actions={p.economics.uninvoiced !== "0.00" && !["completed", "cancelled"].includes(p.status) && <ActionButton small onAction={async () => { await api(`/projects/${p.id}/balance-invoice`, { method: "POST" }); reload(); }}>Draft balance invoice</ActionButton>}>
       <div className="table-wrap"><table><thead><tr><th>No.</th><th>Kind</th><th>Status</th><th className="num">Total</th><th className="num">Settled</th><th className="num">Outstanding</th><th>Due</th><th></th></tr></thead><tbody>
         {p.invoices.map((i: any) => (
-          <tr key={i.id}><td>{i.invoice_no || <span className="muted">draft</span>}</td><td>{i.kind}</td><td><StateBadge state={i.status === "issued" && i.outstanding === "0.00" ? "paid" : i.status} /></td>
+          <tr key={i.id}><td>{i.invoice_no || <span className="muted">draft</span>}</td><td>{i.kind.replace("_", " ")}{i.period_start && <div className="muted">{i.period_start} → {i.period_end}</div>}{i.void_reason && <div className="muted">void: {i.void_reason}</div>}</td><td><StateBadge state={i.status === "issued" && i.outstanding === "0.00" ? "paid" : i.status} /></td>
             <td className="num">{i.total}</td><td className="num">{i.settled}</td><td className="num">{i.outstanding}</td><td>{i.due_on || "—"}</td>
-            <td>{i.status === "draft" && <ActionButton small tone="primary" disabled={p.payment_readiness !== "verified"} onAction={async () => { await api(`/invoices/${i.id}/issue`, { method: "POST", json: {} }); reload(); }}>Issue</ActionButton>}</td></tr>
+            <td className="row">{i.status === "draft" && <ActionButton small tone="primary" disabled={p.payment_readiness !== "verified"} onAction={async () => { await api(`/invoices/${i.id}/issue`, { method: "POST", json: {} }); reload(); }}>Issue</ActionButton>}
+              {i.status !== "void" && i.settled === "0.00" && <ActionButton small tone="danger" onAction={async () => {
+                const reason = window.prompt("Why is this invoice voided? Its number stays used."); if (!reason) return;
+                await api(`/invoices/${i.id}/void`, { method: "POST", json: { reason } }); reload();
+              }}>Void…</ActionButton>}</td></tr>
         ))}
       </tbody></table></div>
       <p className="muted">An issued invoice is not paid. Tax treatment comes from your configured setup; no exemption is assumed.</p>
@@ -109,7 +131,7 @@ function PaymentRow({ x, issued, reload }: { x: any; issued: any[]; reload: () =
   return (
     <tr>
       <td>{x.received_on}</td><td>{x.entry_type}</td><td className="num">{x.gross_amount}</td><td className="num">{x.fee_amount}</td><td className="num">{x.net_amount}</td>
-      <td><StateBadge state={x.status} /> <span className="muted">{x.reference}</span></td><td className="num">{x.unallocated}</td>
+      <td><StateBadge state={x.status} /> <span className="muted">{x.reference}</span>{x.reversal_reason && <div className="muted">reversed: {x.reversal_reason}</div>}</td><td className="num">{x.unallocated}</td>
       <td className="row">
         {x.status === "unverified" && <>
           <ActionButton small tone="primary" onAction={async () => { await api(`/payments/${x.id}/verify`, { method: "POST", json: { action: "verify" } }); reload(); }}>Verify</ActionButton>
@@ -118,25 +140,18 @@ function PaymentRow({ x, issued, reload }: { x: any; issued: any[]; reload: () =
           <select style={{ width: "auto" }} value={inv} onChange={(e) => setInv(e.target.value)}>{issued.map((i) => <option key={i.id} value={i.id}>{i.invoice_no} ({i.kind})</option>)}</select>
           <input style={{ width: 90 }} value={amt} onChange={(e) => setAmt(e.target.value)} />
           <ActionButton small onAction={async () => { await api(`/payments/${x.id}/allocate`, { method: "POST", json: { invoice_id: inv, amount: amt } }); reload(); }}>Allocate</ActionButton></>}
+        {x.status === "verified" && <ActionButton small tone="danger" onAction={async () => {
+          const reason = window.prompt("Why is this entry reversed (e.g. transfer returned)? It stays in the ledger."); if (!reason) return;
+          await api(`/payments/${x.id}/reverse`, { method: "POST", json: { reason } }); reload();
+        }}>Reverse…</ActionButton>}
       </td>
     </tr>
   );
 }
 
-function Milestones({ p, reload }: { p: any; reload: () => void }) {
-  return (
-    <Card title="Milestones">
-      <table><tbody>{p.tasks.map((t: any) => (
-        <tr key={t.id}><td>{t.title}</td><td><select style={{ width: "auto" }} value={t.status} onChange={async (e) => { await api(`/tasks/${t.id}`, { method: "PATCH", json: { status: e.target.value } }); reload(); }}>
-          {["todo", "doing", "done"].map((s) => <option key={s}>{s}</option>)}</select></td></tr>
-      ))}</tbody></table>
-    </Card>
-  );
-}
-
 function TimeAndCosts({ p, reload }: { p: any; reload: () => void }) {
   const [t, setT] = useState({ category: "implementation", minutes: "", note: "" });
-  const [x, setX] = useState({ amount: "", description: "" });
+  const [x, setX] = useState({ amount: "", description: "", category: "other", evidence_note: "" });
   return (
     <Card title="Time and direct costs (actual)">
       <div className="form cols">
@@ -158,9 +173,12 @@ function TimeAndCosts({ p, reload }: { p: any; reload: () => void }) {
       <div className="form cols">
         <Field label={`Amount (${p.currency})`}><input value={x.amount} onChange={(e) => setX({ ...x, amount: e.target.value })} /></Field>
         <Field label="Description"><input value={x.description} onChange={(e) => setX({ ...x, description: e.target.value })} /></Field>
+        <Field label="Category"><select value={x.category} onChange={(e) => setX({ ...x, category: e.target.value })}>
+          {["hosting", "domain", "software", "subcontractor", "stock_media", "travel", "advertising", "other"].map((c) => <option key={c} value={c}>{c.replace("_", " ")}</option>)}</select></Field>
+        <Field label="Receipt / evidence"><input value={x.evidence_note} onChange={(e) => setX({ ...x, evidence_note: e.target.value })} /></Field>
       </div>
-      <ActionButton onAction={async () => { await api("/expenses", { method: "POST", json: { project_id: p.id, currency: p.currency, ...x } }); setX({ amount: "", description: "" }); reload(); }}>Record expense</ActionButton>
-      <ul>{p.expenses.map((e: any) => <li key={e.id}>{e.incurred_on} — {e.description}: {e.amount} {e.currency}</li>)}</ul>
+      <ActionButton onAction={async () => { await api("/expenses", { method: "POST", json: { project_id: p.id, currency: p.currency, ...x } }); setX({ amount: "", description: "", category: "other", evidence_note: "" }); reload(); }}>Record expense</ActionButton>
+      <ul>{p.expenses.map((e: any) => <li key={e.id}>{e.incurred_on} — {e.description} <Badge>{e.category.replace("_", " ")}</Badge>: {e.amount} {e.currency}</li>)}</ul>
     </Card>
   );
 }

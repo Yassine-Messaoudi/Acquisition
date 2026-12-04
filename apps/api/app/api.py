@@ -12,8 +12,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from . import (campaigns, commerce, dnscheck, eligibility, financials, imports, inbox, mailconfig, mailops, mailparse,
-               mailsync, outreach, qualification, scenarios, url_guard)
+from . import (campaigns, care, commerce, delivery, dnscheck, eligibility, exports, financials, imports, inbox, mailconfig,
+               mailops, mailparse, mailsync, outreach, qualification, reports, retention, scenarios, url_guard)
 from . import evidence as evidence_rules
 from .auth import CSRF_COOKIE, SESSION_COOKIE, Principal, current_principal, login, logout
 from .config import get_settings
@@ -601,6 +601,7 @@ def opps_get(opp_id: str, principal: Principal = P, db: Session = DB):
             "acquisition_channel": opp.acquisition_channel, "primary_contact_id": str(opp.primary_contact_id) if opp.primary_contact_id else None,
             "scale_state": opp.scale_state, "scale_note": opp.scale_note,
             "scale_evidence_id": str(opp.scale_evidence_id) if opp.scale_evidence_id else None,
+            "erased_at": iso(opp.erased_at), "erasure_reason": opp.erasure_reason,
             "qualification_overrides": opp.qualification_overrides or {},
             "version": opp.version, "is_fixture": opp.is_fixture,
         },
@@ -1383,7 +1384,10 @@ def invoice_out(db: Session, inv: Invoice) -> dict[str, Any]:
     return {"id": str(inv.id), "invoice_no": inv.invoice_no, "kind": inv.kind, "currency": inv.currency,
             "net_amount": str(inv.net_amount), "tax_amount": str(inv.tax_amount), "total": str(inv.total), "status": inv.status,
             "issued_on": iso(inv.issued_on), "due_on": iso(inv.due_on), "settled": money_str(bal["settled"]),
-            "outstanding": money_str(bal["outstanding"]), "snapshot": inv.snapshot}
+            "outstanding": money_str(bal["outstanding"]), "snapshot": inv.snapshot,
+            "void_reason": inv.void_reason, "period_start": iso(inv.period_start), "period_end": iso(inv.period_end),
+            "change_request_id": str(inv.change_request_id) if inv.change_request_id else None,
+            "care_plan_id": str(inv.care_plan_id) if inv.care_plan_id else None, "project_id": str(inv.project_id)}
 
 
 def payment_out(db: Session, pe: PaymentEntry) -> dict[str, Any]:
@@ -1393,6 +1397,7 @@ def payment_out(db: Session, pe: PaymentEntry) -> dict[str, Any]:
             "fee_amount": str(pe.fee_amount), "net_amount": str(pe.net_amount), "received_on": iso(pe.received_on),
             "method": pe.method, "reference": pe.reference, "evidence_note": pe.evidence_note, "status": pe.status,
             "verified_at": iso(pe.verified_at), "project_id": str(pe.project_id) if pe.project_id else None,
+            "reversed_at": iso(pe.reversed_at), "reversal_reason": pe.reversal_reason,
             "allocated": money_str(allocated), "unallocated": money_str(pe.gross_amount - allocated),
             "allocations": [{"invoice_id": str(a.invoice_id), "amount": str(a.amount), "net_sale_amount": str(a.net_sale_amount),
                              "tax_amount": str(a.tax_amount)} for a in allocs]}
@@ -1426,16 +1431,52 @@ def projects_get(project_id: str, principal: Principal = P, db: Session = DB):
         "deposit_required": str(p.deposit_required), "deposit_waiver_reason": p.deposit_waiver_reason, "version": p.version,
         "opportunity_id": str(p.opportunity_id), "proposal": {"id": str(proposal.id), "version_no": proposal.version_no},
         "payment_readiness": pr.status if pr else "unverified", "is_fixture": p.is_fixture,
-        "tasks": [{"id": str(t.id), "title": t.title, "status": t.status, "kind": t.kind, "due_on": iso(t.due_on)} for t in tasks],
+        "tasks": [{"id": str(t.id), "title": t.title, "status": t.status, "kind": t.kind, "due_on": iso(t.due_on),
+                   "status_reason": t.status_reason} for t in tasks],
         "invoices": [invoice_out(db, i) for i in invoices],
         "payments": [payment_out(db, pe) for pe in payments],
         "time_entries": [{"id": str(t.id), "category": t.category, "minutes": t.minutes, "worked_on": iso(t.worked_on),
                           "note": t.note, "edit_reason": t.edit_reason, "project_id": str(t.project_id) if t.project_id else None}
                          for t in times],
         "expenses": [{"id": str(e.id), "amount": str(e.amount), "currency": e.currency, "description": e.description,
+                      "category": e.category, "evidence_note": e.evidence_note,
                       "incurred_on": iso(e.incurred_on)} for e in expenses],
         "economics": commerce.economics(db, principal.workspace_id, p),
         "transitions": sorted(commerce.PROJECT_TRANSITIONS.get(p.status, set())),
+        **_delivery_out(db, p),
+    }
+
+
+def _delivery_out(db: Session, p: Project) -> dict[str, Any]:
+    from .models import CarePlan, ChangeRequest, ContentItem, RevisionRound
+
+    crs = db.scalars(select(ChangeRequest).where(ChangeRequest.project_id == p.id).order_by(ChangeRequest.number)).all()
+    items = db.scalars(select(ContentItem).where(ContentItem.project_id == p.id).order_by(ContentItem.created_at)).all()
+    rounds = db.scalars(select(RevisionRound).where(RevisionRound.project_id == p.id).order_by(RevisionRound.round_no)).all()
+    plans = db.scalars(select(CarePlan).where(CarePlan.project_id == p.id).order_by(CarePlan.created_at.desc())).all()
+    h = db.scalar(select(delivery.Handover).where(delivery.Handover.project_id == p.id))
+    return {
+        "content": {**delivery.content_status(db, p), "items": [
+            {"id": str(i.id), "label": i.label, "kind": i.kind, "required": i.required, "status": i.status,
+             "due_on": iso(i.due_on), "received_on": iso(i.received_on), "use_basis": i.use_basis,
+             "use_basis_note": i.use_basis_note, "note": i.note, "version": i.version} for i in items]},
+        "change_requests": [{"id": str(c.id), "number": c.number, "title": c.title, "description": c.description,
+                             "est_hours": str(c.est_hours), "price": str(c.price), "currency": c.currency, "status": c.status,
+                             "decision_method": c.decision_method, "decision_evidence": c.decision_evidence,
+                             "decided_at": iso(c.decided_at), "version": c.version} for c in crs],
+        "revisions": {"allowance": delivery.revision_allowance(db, p), "rounds": [
+            {"id": str(r.id), "round_no": r.round_no, "summary": r.summary, "status": r.status, "requested_on": iso(r.requested_on),
+             "within_allowance": r.within_allowance, "change_request_id": str(r.change_request_id) if r.change_request_id else None,
+             "overage_reason": r.overage_reason} for r in rounds]},
+        "client_acceptance": {"accepted_at": iso(p.client_accepted_at), "method": p.client_acceptance_method,
+                              "evidence": p.client_acceptance_evidence},
+        "handover": {"exists": h is not None, "version": h.version if h else 1, "domain_owner": h.domain_owner if h else None,
+                     "hosting_owner": h.hosting_owner if h else None, "access_confirmed": bool(h and h.access_confirmed),
+                     "backup_location": h.backup_location if h else None, "guide_delivered": bool(h and h.guide_delivered),
+                     "care_decision": h.care_decision if h else "undecided", "notes": h.notes if h else None,
+                     "completed_at": iso(h.completed_at) if h else None,
+                     "missing": delivery.handover_missing(db, p, h or delivery.Handover(care_decision="undecided"))},
+        "care_plans": [care.plan_out(db, c) for c in plans],
     }
 
 
@@ -1474,18 +1515,20 @@ def invoices_issue(invoice_id: str, body: IssueIn, principal: Principal = P, db:
 
 
 class TaskPatch(BaseModel):
-    status: str
+    status: str | None = None
+    reason: str | None = None
+    due_on: date | None = None
 
 
 @router.patch("/tasks/{task_id}")
 def tasks_patch(task_id: str, body: TaskPatch, principal: Principal = P, db: Session = DB):
     t = get_owned(db, Task, task_id, principal, "Task")
-    if body.status not in ("todo", "doing", "done"):
-        raise DomainError("invalid_status", "Use todo, doing or done.", 422)
-    t.status = body.status
-    t.completed_at = utcnow() if body.status == "done" else None
+    if body.due_on is not None:
+        t.due_on = body.due_on
+    if body.status is not None:
+        delivery.set_task_status(db, principal.workspace_id, principal.user_id, t, body.status, body.reason)
     db.commit()
-    return {"ok": True}
+    return {"ok": True, "status": t.status}
 
 
 @router.get("/tasks")
@@ -1582,7 +1625,10 @@ def time_patch(entry_id: str, body: TimePatch, principal: Principal = P, db: Ses
 
 
 class ExpenseIn(BaseModel):
-    project_id: str
+    project_id: str | None = None
+    opportunity_id: str | None = None
+    category: str = "other"
+    evidence_note: str | None = None
     amount: str
     currency: str | None = None
     description: str
@@ -1726,7 +1772,9 @@ def diagnostics(principal: Principal = P, db: Session = DB):
                  "oldest_scheduled": iso(oldest)},
         "inbox": _inbox_diag(db, principal),
         "website_checks": "Automated fetching is disabled. URL safety validation only.",
-        "backups": "Not configured yet (Phase 4). Use the pg_dump command in README.",
+        "backups": _backup_diag(db),
+        "exports_pending": db.scalar(select(func.count()).select_from(exports.ExportJob).where(
+            exports.ExportJob.workspace_id == ws, exports.ExportJob.status.in_(("queued", "running")))) or 0,
         "limits": {"import_max_bytes": s.import_max_bytes, "import_max_rows": s.import_max_rows, "page_size_max": s.page_size_max},
     }
 
@@ -2044,3 +2092,408 @@ def dev_mail_fixture(body: DevMailIn, principal: Principal = P, db: Session = DB
     db.commit()
     mailops.submit_fixture(mime, env_from, to)
     return {"delivered_to": to, "kind": k, "note": "Delivered to the local sink. Run 'Sync now' or wait for the worker."}
+
+
+# =========================================================================== Phase 4: delivery operations and learning
+def _backup_diag(db: Session) -> dict[str, Any]:
+    from .models import BackupRun
+
+    def last(kind, status=None):
+        q = select(BackupRun).where(BackupRun.kind == kind)
+        if status:
+            q = q.where(BackupRun.status == status)
+        return db.scalar(q.order_by(BackupRun.created_at.desc()).limit(1))
+
+    now = utcnow()
+    b, r, rf = last("backup", "ok"), last("restore_check", "ok"), last("restore_check")
+
+    def age(x):
+        return None if x is None else round((now - x.created_at).total_seconds() / 3600, 1)
+
+    warnings = []
+    if b is None:
+        warnings.append("No backup recorded. Run: docker compose run --rm backup backup")
+    elif age(b) > 24 * 7:
+        warnings.append(f"Last backup is {age(b) / 24:.0f} days old.")
+    if r is None:
+        warnings.append("No successful restore check. Run: docker compose run --rm backup verify <file.dump>")
+    elif b is not None and r.created_at < b.created_at:
+        warnings.append("The latest backup has not been restore-checked yet.")
+    if rf is not None and rf.status == "failed":
+        warnings.append(f"The latest restore check failed: {rf.details}")
+    return {"last_backup": {"file": b.filename, "at": iso(b.created_at), "age_hours": age(b), "size_bytes": b.size_bytes,
+                            "sha256": b.sha256} if b else None,
+            "last_restore_check": {"file": r.filename, "at": iso(r.created_at), "age_hours": age(r), "details": r.details} if r else None,
+            "warnings": warnings}
+
+
+class ReasonIn(BaseModel):
+    reason: str | None = None
+
+
+@router.post("/payments/{payment_id}/reverse")
+def payments_reverse(payment_id: str, body: ReasonIn, principal: Principal = P, db: Session = DB):
+    pe = get_owned(db, PaymentEntry, payment_id, principal, "Payment")
+    commerce.reverse_payment(db, principal.workspace_id, principal.user_id, pe, body.reason)
+    db.commit()
+    return payment_out(db, pe)
+
+
+@router.post("/invoices/{invoice_id}/void")
+def invoices_void(invoice_id: str, body: ReasonIn, principal: Principal = P, db: Session = DB):
+    inv = get_owned(db, Invoice, invoice_id, principal, "Invoice")
+    commerce.void_invoice(db, principal.workspace_id, principal.user_id, inv, body.reason)
+    db.commit()
+    return invoice_out(db, inv)
+
+
+@router.get("/invoices")
+def invoices_list(principal: Principal = P, db: Session = DB):
+    rows = db.scalars(select(Invoice).where(Invoice.workspace_id == principal.workspace_id)
+                      .order_by(Invoice.created_at.desc()).limit(300)).all()
+    return [invoice_out(db, i) for i in rows]
+
+
+@router.get("/reconciliation")
+def reconciliation_get(principal: Principal = P, db: Session = DB):
+    return commerce.reconciliation(db, principal.workspace_id)
+
+
+# --- change requests
+class ChangeRequestIn(BaseModel):
+    title: str = Field(max_length=300)
+    description: str = Field(max_length=10000)
+    est_hours: str | None = "0"
+    price: str
+
+
+class DecisionIn(BaseModel):
+    version: int | None = None
+    method: str | None = None
+    evidence: str | None = None
+
+
+@router.post("/projects/{project_id}/change-requests")
+def change_requests_create(project_id: str, body: ChangeRequestIn, principal: Principal = P, db: Session = DB):
+    p = get_owned(db, Project, project_id, principal, "Project")
+    cr = delivery.create_change_request(db, principal.workspace_id, principal.user_id, p, body.model_dump())
+    db.commit()
+    return {"id": str(cr.id), "number": cr.number}
+
+
+@router.post("/change-requests/{cr_id}/{action}")
+def change_requests_decide(cr_id: str, action: str, body: DecisionIn, principal: Principal = P, db: Session = DB):
+    from .models import ChangeRequest
+
+    cr = get_owned(db, ChangeRequest, cr_id, principal, "Change request")
+    delivery.decide_change_request(db, principal.workspace_id, principal.user_id, cr, action, body.model_dump())
+    db.commit()
+    return {"ok": True, "status": cr.status}
+
+
+# --- content intake
+class ContentIn(BaseModel):
+    label: str = Field(max_length=300)
+    kind: str = "other"
+    required: bool = True
+    due_on: date | None = None
+
+
+class ContentPatch(BaseModel):
+    version: int | None = None
+    status: str | None = None
+    use_basis: str | None = None
+    use_basis_note: str | None = None
+    note: str | None = None
+
+
+@router.post("/projects/{project_id}/content")
+def content_create(project_id: str, body: ContentIn, principal: Principal = P, db: Session = DB):
+    p = get_owned(db, Project, project_id, principal, "Project")
+    data = body.model_dump()
+    data["due_on"] = iso(body.due_on)
+    item = delivery.add_content_item(db, principal.workspace_id, principal.user_id, p, data)
+    db.commit()
+    return {"id": str(item.id)}
+
+
+@router.patch("/content/{item_id}")
+def content_patch(item_id: str, body: ContentPatch, principal: Principal = P, db: Session = DB):
+    from .models import ContentItem
+
+    item = get_owned(db, ContentItem, item_id, principal, "Content item")
+    delivery.update_content_item(db, principal.workspace_id, principal.user_id, item, body.model_dump(exclude_unset=True))
+    db.commit()
+    return {"ok": True, "status": item.status}
+
+
+# --- revisions, acceptance, handover, tasks
+class RevisionIn(BaseModel):
+    summary: str = Field(max_length=10000)
+    change_request_id: str | None = None
+    overage_reason: str | None = None
+
+
+@router.post("/projects/{project_id}/revisions")
+def revisions_create(project_id: str, body: RevisionIn, principal: Principal = P, db: Session = DB):
+    p = get_owned(db, Project, project_id, principal, "Project")
+    r = delivery.add_revision_round(db, principal.workspace_id, principal.user_id, p, body.model_dump())
+    db.commit()
+    return {"id": str(r.id), "round_no": r.round_no, "within_allowance": r.within_allowance}
+
+
+@router.post("/revisions/{round_id}/done")
+def revisions_done(round_id: str, principal: Principal = P, db: Session = DB):
+    from .models import RevisionRound
+
+    r = get_owned(db, RevisionRound, round_id, principal, "Revision round")
+    delivery.complete_revision_round(db, principal.workspace_id, principal.user_id, r)
+    db.commit()
+    return {"ok": True}
+
+
+@router.post("/projects/{project_id}/client-acceptance")
+def projects_client_acceptance(project_id: str, body: DecisionIn, principal: Principal = P, db: Session = DB):
+    p = get_owned(db, Project, project_id, principal, "Project")
+    delivery.record_client_acceptance(db, principal.workspace_id, principal.user_id, p, body.model_dump())
+    db.commit()
+    return {"ok": True}
+
+
+class HandoverIn(BaseModel):
+    version: int | None = None
+    domain_owner: str | None = None
+    hosting_owner: str | None = None
+    access_confirmed: bool | None = None
+    backup_location: str | None = None
+    guide_delivered: bool | None = None
+    care_decision: str | None = None
+    notes: str | None = None
+
+
+@router.put("/projects/{project_id}/handover")
+def handover_put(project_id: str, body: HandoverIn, principal: Principal = P, db: Session = DB):
+    p = get_owned(db, Project, project_id, principal, "Project")
+    h = delivery.update_handover(db, principal.workspace_id, principal.user_id, p, body.model_dump(exclude_unset=True))
+    db.commit()
+    return {"ok": True, "version": h.version}
+
+
+@router.post("/projects/{project_id}/handover/complete")
+def handover_complete(project_id: str, principal: Principal = P, db: Session = DB):
+    p = get_owned(db, Project, project_id, principal, "Project")
+    delivery.complete_handover(db, principal.workspace_id, principal.user_id, p)
+    db.commit()
+    return {"ok": True}
+
+
+class TaskIn(BaseModel):
+    title: str = Field(max_length=500)
+    due_on: date | None = None
+
+
+@router.post("/projects/{project_id}/tasks")
+def projects_task_create(project_id: str, body: TaskIn, principal: Principal = P, db: Session = DB):
+    p = get_owned(db, Project, project_id, principal, "Project")
+    t = delivery.create_task(db, principal.workspace_id, principal.user_id, p, {"title": body.title, "due_on": iso(body.due_on)})
+    db.commit()
+    return {"id": str(t.id)}
+
+
+# --- care plans
+class CarePlanIn(BaseModel):
+    version: int | None = None
+    duties: str | None = None
+    response_expectation: str | None = None
+    included_minutes: int | None = None
+    exclusions: str | None = None
+    cadence: str | None = None
+    price: str | None = None
+    currency: str | None = None
+    starts_on: date | None = None
+    renewal_terms: str | None = None
+    cancellation_terms: str | None = None
+    subscriptions_owner: str | None = None
+
+
+def _care_payload(body: CarePlanIn) -> dict[str, Any]:
+    data = body.model_dump(exclude_unset=True)
+    if body.starts_on:
+        data["starts_on"] = body.starts_on.isoformat()
+    return data
+
+
+@router.post("/projects/{project_id}/care-plans")
+def care_create(project_id: str, body: CarePlanIn, principal: Principal = P, db: Session = DB):
+    p = get_owned(db, Project, project_id, principal, "Project")
+    plan = care.create_plan(db, principal.workspace_id, principal.user_id, p, _care_payload(body))
+    db.commit()
+    return care.plan_out(db, plan)
+
+
+@router.patch("/care-plans/{plan_id}")
+def care_patch(plan_id: str, body: CarePlanIn, principal: Principal = P, db: Session = DB):
+    plan = care.get_plan(db, principal.workspace_id, plan_id)
+    care.update_plan(db, principal.workspace_id, principal.user_id, plan, _care_payload(body))
+    db.commit()
+    return care.plan_out(db, plan)
+
+
+class OverageIn(BaseModel):
+    period_start: date
+    decision: str
+    reason: str
+    amount: str | None = None
+
+
+@router.post("/care-plans/{plan_id}/overage")
+def care_overage(plan_id: str, body: OverageIn, principal: Principal = P, db: Session = DB):
+    plan = care.get_plan(db, principal.workspace_id, plan_id)
+    data = body.model_dump()
+    data["period_start"] = body.period_start.isoformat()
+    care.decide_overage(db, principal.workspace_id, principal.user_id, plan, data)
+    db.commit()
+    return care.plan_out(db, plan)
+
+
+class CareActionIn(BaseModel):
+    agreement_evidence: str | None = None
+    reason: str | None = None
+    ends_on: date | None = None
+
+
+@router.post("/care-plans/{plan_id}/{action}")
+def care_action(plan_id: str, action: str, body: CareActionIn, principal: Principal = P, db: Session = DB):
+    plan = care.get_plan(db, principal.workspace_id, plan_id)
+    if action == "generate":
+        n = care.generate_due(db, principal.workspace_id)
+        db.commit()
+        return {"created_periods": n}
+    data = body.model_dump()
+    data["ends_on"] = iso(body.ends_on)
+    care.transition(db, principal.workspace_id, principal.user_id, plan, action, data)
+    if plan.status == "active":
+        care.generate_due(db, principal.workspace_id)
+    db.commit()
+    return care.plan_out(db, plan)
+
+
+# --- timer
+class TimerIn(BaseModel):
+    project_id: str | None = None
+    opportunity_id: str | None = None
+    category: str | None = None
+    note: str | None = None
+
+
+@router.get("/timer")
+def timer_get(principal: Principal = P, db: Session = DB):
+    from .models import WorkTimer
+
+    return {"timer": delivery.timer_out(db.scalar(select(WorkTimer).where(WorkTimer.user_id == principal.user_id)))}
+
+
+@router.post("/timer/{action}")
+def timer_post(action: str, body: TimerIn, principal: Principal = P, db: Session = DB):
+    t, te = delivery.timer_action(db, principal.workspace_id, principal.user_id, action, body.model_dump())
+    db.commit()
+    return {"timer": delivery.timer_out(t), "time_entry": {"id": str(te.id), "minutes": te.minutes} if te else None}
+
+
+# --- reports
+@router.get("/reports/cohorts")
+def report_cohorts(by: str = Query("channel"), fixtures: bool = Query(True), principal: Principal = P, db: Session = DB):
+    return reports.cohorts(db, principal.workspace_id, by, include_fixtures=fixtures)
+
+
+# --- exports
+class ExportIn(BaseModel):
+    kind: str
+
+
+@router.post("/exports")
+def exports_create(body: ExportIn, principal: Principal = P, db: Session = DB):
+    job = exports.request_export(db, principal.workspace_id, principal.user_id, body.kind)
+    db.commit()
+    return exports.job_out(job)
+
+
+@router.get("/exports")
+def exports_list(principal: Principal = P, db: Session = DB):
+    rows = db.scalars(select(exports.ExportJob).where(exports.ExportJob.workspace_id == principal.workspace_id)
+                      .order_by(exports.ExportJob.created_at.desc()).limit(50)).all()
+    return [exports.job_out(j) for j in rows]
+
+
+@router.get("/jobs/{job_id}")
+def jobs_get(job_id: str, principal: Principal = P, db: Session = DB):
+    return exports.job_out(get_owned(db, exports.ExportJob, job_id, principal, "Export"))
+
+
+@router.get("/exports/{job_id}/download")
+def exports_download(job_id: str, principal: Principal = P, db: Session = DB):
+    j = get_owned(db, exports.ExportJob, job_id, principal, "Export")
+    if j.status != "done" or j.content is None:
+        raise DomainError("export_not_ready", "This export is not available (still running, failed or expired).", 409)
+    audit(db, principal.workspace_id, principal.user_id, "export.downloaded", "export_job", j.id)
+    db.commit()
+    return Response(content=j.content, media_type=j.content_type,
+                    headers={"Content-Disposition": f'attachment; filename="{j.filename}"', "Cache-Control": "no-store",
+                             "X-Content-SHA256": j.sha256 or ""})
+
+
+# --- retention and erasure
+def _retention_out(db: Session, ws) -> dict[str, Any]:
+    from .models import RetentionRun
+
+    pol = retention.policies(db, ws)
+    runs = db.scalars(select(RetentionRun).where(RetentionRun.workspace_id == ws).order_by(RetentionRun.created_at.desc()).limit(10)).all()
+    return {"policies": [{"data_class": p.data_class, **{k: v for k, v in retention.CLASSES[p.data_class].items()
+                                                          if k in ("label", "effect")},
+                          "keep_days": p.keep_days, "basis": p.basis, "version": p.version} for p in pol],
+            "preview": retention.preview(db, ws), "never": retention.NEVER,
+            "runs": [{"id": str(r.id), "at": iso(r.created_at), "trigger": r.trigger, "counts": r.counts} for r in runs]}
+
+
+@router.get("/retention")
+def retention_get(principal: Principal = P, db: Session = DB):
+    out = _retention_out(db, principal.workspace_id)
+    db.commit()
+    return out
+
+
+class RetentionPolicyIn(BaseModel):
+    version: int | None = None
+    keep_days: int | None = None
+    basis: str | None = None
+
+
+@router.put("/retention/{data_class}")
+def retention_put(data_class: str, body: RetentionPolicyIn, principal: Principal = P, db: Session = DB):
+    retention.set_policy(db, principal.workspace_id, principal.user_id, data_class, body.model_dump())
+    db.commit()
+    return _retention_out(db, principal.workspace_id)
+
+
+@router.post("/retention/run")
+def retention_run(principal: Principal = P, idempotency_key: str | None = Header(None, alias="Idempotency-Key"), db: Session = DB):
+    def go():
+        run = retention.execute(db, principal.workspace_id, principal.user_id, "manual")
+        return {"id": str(run.id), "counts": run.counts}
+
+    return idempotent(db, principal, "retention.run", idempotency_key, {}, go)
+
+
+class EraseIn(BaseModel):
+    reason: str = Field(max_length=2000)
+    suppress: bool = True
+
+
+@router.post("/opportunities/{opp_id}/erase")
+def opportunities_erase(opp_id: str, body: EraseIn, principal: Principal = P, db: Session = DB):
+    opp = get_owned(db, Opportunity, opp_id, principal, "Prospect")
+    if not body.reason.strip():
+        raise DomainError("reason_required", "Record why this prospect is erased (request, retention...).", 422)
+    counts = retention.erase_prospect(db, principal.workspace_id, principal.user_id, opp, body.reason.strip(), body.suppress)
+    db.commit()
+    return counts

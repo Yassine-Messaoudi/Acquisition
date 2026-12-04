@@ -7,6 +7,7 @@ import {
   ActionButton, Badge, Card, Dt, Empty, ErrorBox, Field, Fixture, Loading, Money, PageHeader, StateBadge, Tabs, useLoad,
 } from "@/components/ui";
 import { CommercialProfile, QualificationCard, ReportedFinancials, ScenarioCalculator } from "./research";
+import { StartTimer } from "@/components/timer";
 
 const TABS = [
   { key: "overview", label: "Overview" }, { key: "evidence", label: "Evidence" }, { key: "website", label: "Website" },
@@ -33,8 +34,17 @@ export default function ProspectDetail() {
         sub={<>Legal entity: <strong>{d.company.legal_name}</strong>{d.company.registry_id && <> · {d.company.registry_name} {d.company.registry_id}</>}
           {" · "}{[d.location.locality, d.location.country].filter(Boolean).join(", ")} · Source: {d.company.source || "not recorded"}</>}
         actions={<><StateBadge state={d.opportunity.research_state} /><StateBadge state={d.opportunity.sales_stage} />
-          {d.project && <Link className="btn small" href={`/projects/${d.project.id}`}>Project ({d.project.status})</Link>}</>}
+          {d.project && <Link className="btn small" href={`/projects/${d.project.id}`}>Project ({d.project.status})</Link>}
+          {!d.project && !d.opportunity.erased_at && <StartTimer opportunityId={d.opportunity.id} defaultCategory="research" />}
+          {!d.project && !d.opportunity.erased_at && <ActionButton small tone="danger" onAction={async () => {
+            const reason = window.prompt("Erase this prospect's personal and research details? Record why (e.g. the person asked to be forgotten). Anonymous funnel counts are kept.");
+            if (!reason) return;
+            const suppress = window.confirm("Also keep a suppression for the contact address(es), so they are never contacted again? (Recommended for a removal request.)");
+            await api(`/opportunities/${d.opportunity.id}/erase`, { method: "POST", json: { reason, suppress } });
+            reload();
+          }}>Erase…</ActionButton>}</>}
       />
+      {d.opportunity.erased_at && <div className="notice">Erased on {new Date(d.opportunity.erased_at).toLocaleDateString()}: {d.opportunity.erasure_reason}. Personal and research details were removed; any suppression is kept.</div>}
       <Tabs tabs={TABS} active={tab} onChange={change} />
       {tab === "overview" && <OverviewTab d={d} reload={reload} />}
       {tab === "evidence" && <EvidenceTab d={d} reload={reload} />}

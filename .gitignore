@@ -12,3 +12,4 @@ next-env.d.ts
 backups/
 apps/web/test-results/
 apps/web/playwright-report/
+

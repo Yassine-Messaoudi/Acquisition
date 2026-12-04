@@ -1,4 +1,4 @@
-"""Single background worker: lease recovery, outbox dispatch, read-only mailbox synchronization, heartbeat."""
+"""Single background worker: lease recovery, outbox dispatch, read-only mailbox sync, exports, care periods, retention."""
 from __future__ import annotations
 
 import logging
@@ -9,7 +9,7 @@ import time
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from . import dispatch, mailsync
+from . import care, dispatch, exports, mailsync, retention
 from .config import get_settings
 from .db import SessionLocal, utcnow
 from .models import WorkerHeartbeat
@@ -38,6 +38,7 @@ def main() -> None:
     processed = 0
     last_hb = 0.0
     last_sync = 0.0
+    last_hourly = 0.0
     sync_every = max(15, get_settings().imap_sync_seconds)
     log.info("worker %s started", worker_id)
     while not _stop:
@@ -53,7 +54,15 @@ def main() -> None:
                     mailsync.run_due(sync_every)
                 except Exception:  # noqa: BLE001 - mailbox problems are recorded on the sync state
                     log.exception("mailbox sync failed")
+            if now - last_hourly > 3600:
+                last_hourly = now
+                for name, job in (("care periods", care.run_due), ("retention", retention.run_scheduled)):
+                    try:
+                        log.info("%s: %s", name, job())
+                    except Exception:  # noqa: BLE001 - next hour retries; state is transactional
+                        log.exception("%s failed", name)
             did = dispatch.run_once(worker_id)
+            did = exports.run_once() or did
             if did:
                 processed += 1
             else:

@@ -20,6 +20,9 @@ def main(argv: list[str] | None = None) -> int:
     co.add_argument("--name", default="Owner")
     sub.add_parser("seed-demo", help="Development only: add the fictional demonstration cases")
     sub.add_parser("ensure-dev-owner", help="Development only: create the owner from OWNER_EMAIL/OWNER_PASSWORD if none exists")
+    imp = sub.add_parser("import-suppressions", help="Import suppressions from a caw-export/1 JSON bundle (never weakens existing ones)")
+    imp.add_argument("file")
+    imp.add_argument("--workspace", help="Workspace id (default: the only workspace)")
     args = ap.parse_args(argv)
     try:
         with SessionLocal() as db:
@@ -29,6 +32,25 @@ def main(argv: list[str] | None = None) -> int:
                 print("Owner created.")
             elif args.cmd == "seed-demo":
                 print(json.dumps(bootstrap.seed_demo(db), indent=2))
+            elif args.cmd == "import-suppressions":
+                import uuid as _uuid
+
+                from sqlalchemy import select
+
+                from . import exports
+                from .models import Workspace
+
+                with open(args.file, encoding="utf-8") as fh:
+                    doc = json.load(fh)
+                if args.workspace:
+                    ws = _uuid.UUID(args.workspace)
+                else:
+                    ids = db.scalars(select(Workspace.id)).all()
+                    if len(ids) != 1:
+                        raise DomainError("workspace_required", "Several workspaces exist; pass --workspace.")
+                    ws = ids[0]
+                print(json.dumps(exports.import_suppressions(db, ws, doc)))
+                db.commit()
             elif args.cmd == "ensure-dev-owner":
                 bootstrap.ensure_dev_owner(db)
                 db.commit()

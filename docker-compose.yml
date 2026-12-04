@@ -104,5 +104,22 @@ services:
       - web
     restart: unless-stopped
 
+  backup:
+    # Operator tool, not a running service: docker compose run --rm backup backup | verify <file> | restore <file> ...
+    image: postgres:17-alpine
+    profiles: ["tools"]
+    entrypoint: ["sh", "/opt/caw/caw-backup.sh"]
+    environment:
+      PGHOST: db
+      PGUSER: caw
+      PGPASSWORD: ${POSTGRES_PASSWORD:-caw}
+      PGDATABASE: caw
+    volumes:
+      - ./backups:/backups
+      - ./infra/backup/caw-backup.sh:/opt/caw/caw-backup.sh:ro
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+
 volumes:
   pgdata:

@@ -107,7 +107,19 @@ def test_main_journey(client, transport):
     ok(c.post(f"/api/v1/payments/{p2['id']}/allocate", json={"invoice_id": dep["id"], "amount": "287.50"}))
     assert ok(c.get(f"/api/v1/projects/{pid}"))["status"] == "ready"
 
-    # 8. Delivery work and final balance
+    # 8. Content intake gates the start of work; images need a recorded use basis.
+    r = c.post(f"/api/v1/projects/{pid}/transition", json={"to": "active"})
+    assert r.status_code == 409 and r.json()["error"]["code"] == "content_not_ready"
+    for item in ok(c.get(f"/api/v1/projects/{pid}"))["content"]["items"]:
+        patch = {"version": item["version"], "status": "accepted"}
+        if item["kind"] in ("image", "logo"):
+            r = c.patch(f"/api/v1/content/{item['id']}", json=patch)
+            assert r.status_code == 422 and r.json()["error"]["code"] == "use_basis_required"
+            patch["use_basis"] = "client_owned"
+        ok(c.patch(f"/api/v1/content/{item['id']}", json=patch))
+    assert ok(c.get(f"/api/v1/projects/{pid}"))["content"]["ready"] is True
+
+    # 9. Delivery work and final balance
     ok(c.post(f"/api/v1/projects/{pid}/transition", json={"to": "active"}))
     ok(c.post("/api/v1/time-entries", json={"opportunity_id": oid, "category": "research", "minutes": 90}))
     ok(c.post("/api/v1/time-entries", json={"project_id": pid, "category": "implementation", "minutes": 1200}))

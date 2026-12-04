@@ -1,10 +1,10 @@
 # Implementation progress
 
-Last updated: 2026-12-03.
+Last updated: 2026-12-04.
 
 ## Current phase
 
-**Phases 0–3 are done locally.** Phase 3 (controlled production mail) passes every local check; it is **not production-certified**: no real provider, DNS or authentication result has been tested. Next runnable milestone: **Phase 4** (see the end of this file).
+**Phases 0–4 are done locally.** Phase 3 (controlled production mail) passes every local check, but it is **not production-certified**: no real provider, DNS or authentication result has been tested. Phase 4 adds delivery operations and learning; its backup was restored onto a fresh PostgreSQL server. Optional website inspection is **not** built. Phase 5 starts only after real operator use.
 
 ## Completed capabilities
 
@@ -33,6 +33,60 @@ Last updated: 2026-12-03.
 - Time entries (with audited edits), direct expenses, realized contribution per currency and per actual hour; funnel report labelled as operational counts.
 - Fictional demonstration seed with 12 cases covering the failure paths.
 
+### Phase 4 — Delivery operations and learning
+
+- **Reconciliation**:
+  - A verified entry can be **reversed** with a reason (e.g. a returned transfer). It stays in the ledger, and its allocations stop counting toward settlement and contribution.
+  - Draft invoices, and issued invoices with no verified money, can be **voided** with a reason. The invoice number stays used.
+  - The Payments page has a per-currency reconciliation: gross − withheld fees = net received, refunds, allocations, and invoice settlement. It shows a "balanced" check (receipts allocated − refunds allocated = invoices settled), unallocated money and overdue invoices. Currencies are never summed.
+- **Change requests**:
+  - Proposed → accepted (with acceptance evidence), declined or withdrawn.
+  - Agreed total = proposal contract + accepted changes; the accepted proposal is never modified.
+  - A priced acceptance drafts a `change` invoice and a task. The balance invoice covers the proposal only.
+- **Content intake**:
+  - Five default items are seeded when a proposal is accepted.
+  - Images and logos need a recorded use basis before acceptance; "not needed" needs a reason.
+  - `ready → active` needs content ready or an audited reason to start anyway.
+- **Revision limits**: the allowance comes from the proposal snapshot. One open round at a time. A round beyond the limit needs an accepted, unused change request or an absorb reason.
+- **Milestones**:
+  - Done in order; `not_applicable` needs a reason. "Acceptance" and "Final payment" cannot be skipped.
+  - Gates: Content ready (content), Acceptance (the client's acceptance evidence), Final payment (nothing left to collect), Launch / handover (handover completed), Care (maintenance decision).
+  - Project tasks and due dates.
+- **Handover**:
+  - Checklist: domain and hosting owner, access confirmed, backup location, guide delivered, client acceptance, and the care decision (a care plan must be active).
+  - Completing it ticks the "Launch / handover" milestone.
+- **Care plans**:
+  - Written duties, response expectation, included minutes, exclusions, cadence, price, renewal and cancellation terms, and who owns the subscriptions. Activation needs agreement evidence; active terms are frozen.
+  - The worker (hourly, idempotent) drafts one invoice per period plus a review task, never charging anything.
+  - Support time over the allowance creates a decision task. The decision is bill separately (draft `care_extra` invoice), absorb, or scope change, always with a reason.
+  - Care invoices are kept out of the build-contract figures.
+- **Timer**:
+  - One server-side timer per user: start from a project or prospect, then pause, resume, stop (logs an actual time entry) or discard.
+  - It is shown in the top bar on every page and survives reloads.
+- **Expenses**: categories and evidence notes. A prospect-only expense is an acquisition cost and is counted once in project economics and cohorts.
+- **Cohort report** (Reports page):
+  - By acquisition channel, niche, market or first-contact month: per-prospect funnel counts with their denominator; "too small for rates" under 10 and "small sample" under 30.
+  - Contribution per currency. Hours include unconverted prospects, and a time entry linked to both prospect and project counts once.
+  - Missing time and cost warnings; demo records can be excluded.
+- **Exports**:
+  - Background jobs (worker, `SKIP LOCKED`, lease, 3 attempts), with an authenticated download and SHA-256.
+  - Full JSON bundle (`caw-export/1`) with source policies, provenance columns, every suppression and the schema revision. No password hashes, sessions, mail credentials or unsubscribe token hashes.
+  - Prospects CSV: withholds rows whose source forbids export and states the export permission of the rest.
+  - Suppressions CSV and ledger CSV. CSV cells are neutralized against spreadsheet formulas.
+  - CLI `import-suppressions` brings a bundle's suppressions into another workspace and never weakens an existing one.
+- **Retention**:
+  - Per data class; every class is off until the owner sets a period **and** a basis. Two technical defaults apply: export files after 7 days, security logs after 90 days.
+  - Preview, apply now (idempotent request), and a daily scheduled run.
+  - **Prospect erasure** (also manual, from the prospect page) removes contact identities, evidence values, addresses, notes and message bodies, and keeps anonymous funnel counts. It can add a suppression. Clients (anything with a project) are refused.
+  - Suppressions, audit trail and financial records are never removed.
+- **Backup and restore**:
+  - `docker compose run --rm backup backup | verify | restore`: pg_dump custom format, SHA-256, key-table counts plus a hash of every suppression key.
+  - `verify` restores into a fresh scratch database and compares; `restore` refuses without `--yes-replace-database`.
+  - Runs are recorded in `backup_runs`; Diagnostics and Data & backups warn when there is no backup, it is older than 7 days, it has not been checked, or the last check failed.
+- **UI**:
+  - Project page panels: content, milestones, revisions, change requests, invoices (void), payments (reverse), acceptance and handover, care plans, and expense categories.
+  - New **Data & backups** page; reconciliation on Payments; cohorts on Reports; timer bar; erase and timer on the prospect page.
+
 ### Phase 3 — Controlled production mail (local verification only)
 - Mail transport page: per-sender provider SMTP/IMAP settings, passwords encrypted with `MAIL_CREDENTIALS_KEY` and write-only, TLS 1.2+ with verification, STARTTLS never downgraded, plaintext only for local fixtures outside production.
 - Diagnostics without sending: SMTP probe (no `MAIL FROM`), IMAP `EXAMINE`, SPF/DKIM/DMARC/MX checks; readiness test message to the operator's controlled recipient, evaluated from Authentication-Results and DKIM `h=` coverage of the unsubscribe headers (from the synchronized mailbox or pasted headers).
@@ -52,6 +106,20 @@ Last updated: 2026-12-03.
 - Pricing `quote-calc-2`: payment-fee base multiplier, warnings (margin below target, zero hours, no acquisition time, tax not configured), optional break-even; price-book editor can add/remove items with a price reason.
 - Migrations `0002` (schema) and `0003` (database immutability for scenarios, proposal content and quote calculations).
 - Playwright test of the Phase 2 commercial path with the installed Edge.
+
+## Verified commands and results — Phase 4 (2026-12-04)
+
+| Command | Result |
+|---|---|
+| `alembic upgrade head` / `downgrade 0004` / `upgrade head` / `alembic check` on a scratch database | round trip clean; no model drift |
+| `.venv/Scripts/python -m pytest -q` (apps/api) | **122 passed** (18 new in `test_phase4.py`; journey test now performs content intake) |
+| `node node_modules/typescript/bin/tsc --noEmit -p .` (apps/web) | no errors |
+| `npm run e2e` (apps/web, Edge) | **3 passed** (new `phase4.spec.ts`) |
+| `docker compose up -d --build` | `migrate` → revision `0005`; worker runs exports, care periods, retention |
+| `docker compose run --rm backup backup` | 266,958-byte dump, SHA-256 and counts recorded |
+| `docker compose run --rm backup verify <dump>` | restore check ok: counts and suppression-key hash match; a tampered counts file was reported as a mismatch |
+| Restore of that dump onto a **new PostgreSQL 17 container** + the API image | `alembic current` = `0005 (head)`; owner login ok; 2 suppressions, 7 source policies, 24 evidence rows with their source policy |
+| Browser (built-in, through the proxy) | see docs/VERIFICATION.md |
 
 ## Verified commands and results — Phase 3 (2026-12-03)
 
@@ -102,16 +170,19 @@ Details: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 - DSN/ARF parsing follows the RFCs and was tested with fixtures; real provider formats (non-standard bounces) may land in review rather than being classified.
 - The opt-out reply detector recognises common English and French phrasings at the start of a reply; anything else is a human reply for the operator to reclassify.
 - **Browser automation covers the Phase 2 commercial path only.** The full Phase 1 journey is covered at API level by `test_main_journey` and was run manually in a browser.
-- **Backups/restore** are manual (`pg_dump`) until Phase 4; restore has not been rehearsed.
+- **Backups are operator-run** (no scheduler on the host); the app warns when they are missing or stale. Encryption and off-site copy of the dump are the operator's job.
+- **Website inspection** (optional in Phase 4) is not built; no component fetches prospect sites.
+- **Retention periods** for research data, inbound bodies and import rows are deliberately unset: they need the owner's purpose and, where relevant, advice. Financial-record retention is not automated at all.
+- Care-plan periods are generated for at most the 12 latest periods; a voided period invoice is not recreated automatically.
+- Cohort "niche" uses the location's activity text as recorded (lower-cased); inconsistent spellings make separate cohorts.
 - Scenario models are limited to two (service capacity, transactions × average sale); others need their own validated model.
 - Mapping profiles match on the exact header set; a renamed column needs a new profile.
 - Many secondary UI strings in the new panels are English-only.
-- **Exports, retention jobs, change requests, care plans**: Phase 4.
 - Website checks perform no network requests; only URL safety validation exists.
 - Some secondary UI strings are English-only; the FR/EN switch covers the navigation and shell.
 
-## Next runnable milestone: Phase 4
+## Next runnable milestone
 
-Delivery operations and learning (spec §14.6): reconciliation of partial payments and refunds, change requests, content intake, revision limits, milestones, handover, care plans, cohort reporting, exports with provenance, data retention, and backup/restore proven on a fresh installation (including suppression history).
+Phase 5 (spec §14.7) is driven by real operator use: measure bottlenecks first. Optional Phase 4 remainder: website inspection behind the tested `url_guard` boundary, only if wanted.
 
-Before relying on live mail, independently of Phase 4: deploy over HTTPS, set `MAIL_CREDENTIALS_KEY`, configure the provider on the Mail transport page, run the checks, and — only with the owner's explicit authorization — send the readiness test to a controlled recipient.
+Before relying on live mail: deploy over HTTPS, set `MAIL_CREDENTIALS_KEY`, configure the provider on the Mail transport page, run the checks, and — only with the owner's explicit authorization — send the readiness test to a controlled recipient.

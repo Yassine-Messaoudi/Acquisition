@@ -36,24 +36,31 @@ No component fetches prospect websites in Phases 0–1. `url_guard.py` defines t
 
 ## Backups
 
-Manual until Phase 4:
+`docker compose run --rm backup backup | verify <file> | restore <file> --yes-replace-database` (see README). Dumps go to `./backups` (git-ignored) with a SHA-256 file and key-table counts, including a hash of every suppression key. `verify` restores into a fresh scratch database and refuses a mismatch. A restore onto a new PostgreSQL server was rehearsed on 2026-12-04: owner login, suppressions and source provenance were intact.
 
-```powershell
-docker compose exec -T db pg_dump -U caw -d caw -Fc > caw-backup.dump
-```
+Dumps contain personal data and the password hash of the owner: encrypt them and keep them off the machine. The app shows the backup age and the last restore check; it cannot run a backup itself.
 
-Store the dump encrypted outside the machine. Restore has not been rehearsed yet; Phase 4 adds a documented and tested restore, including suppression history.
+## Exports
 
-## Retention decisions (current)
+- Built by the worker; downloadable only by the signed-in owner of the workspace (another workspace gets 404). Every download is audited.
+- Never exported: password hashes, sessions, encrypted mail credentials, unsubscribe token hashes, idempotency receipts, raw inbound message bodies.
+- The prospects CSV withholds rows whose source policy says `perm_export = no` and labels the rest with their permission.
+- CSV cells starting with `= + - @`, tab or carriage return are prefixed with `'` (plain negative numbers are left alone).
 
-| Data | Current behaviour | Decision still needed |
+## Retention (Data & backups page)
+
+Each class runs only when the owner sets a period and records the basis; the worker applies it daily, and "Apply now" runs it on demand. Every run is recorded with its counts.
+
+| Data class | Default | Effect |
 |---|---|---|
-| Prospects that never replied | kept | review period before deletion (Phase 4 job) |
-| Suppressions | kept indefinitely (needed to honour opt-outs) | none |
-| Inbound messages (replies, bounces, complaints) | kept with the thread or as review items | retention period |
-| Delivery events, readiness checks, mailbox sync state | kept | retention period |
-| Audit events | kept | retention period |
-| Import files | only parsed rows are stored, not the raw file | none |
-| Sessions, login attempts | expire by time; rows not yet purged | purge job (Phase 4) |
+| Prospects that did not become clients (lost/archived, no project) | off | erasure: contact identities, evidence values/excerpts, address, phone, notes, message bodies and draft fields removed; funnel counts kept |
+| Bodies of received emails | off | body replaced by a removal note; sender, date, classification kept |
+| Raw CSV rows from imports | off | raw row cleared; identity key kept so reimports still deduplicate |
+| Login attempts and ended sessions | 90 days (engineering default) | deleted |
+| Generated export files | 7 days (engineering default) | file content deleted; job record kept |
 
-No retention job runs yet; nothing is deleted automatically.
+Never removed by retention: **suppressions** (the minimal record that keeps a person from being contacted again), the **audit trail**, and **financial records** (proposals, invoices, payments, contracts: configure their retention with an adviser).
+
+**Erasure on request**: the prospect page offers *Erase…* with a reason. It can keep a suppression for the address (recommended for a removal request), refuses while messages are pending, and refuses for clients (contract and payment records must stay).
+
+Still undecided (no default on purpose): periods for research data, inbound bodies, delivery events, readiness checks and the audit trail.

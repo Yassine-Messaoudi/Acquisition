@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from "
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Badge, Loading } from "@/components/ui";
+import { TimerBar } from "@/components/timer";
 
 type Me = { email: string; display_name: string; app_env: string };
 type Transport = { mode: string; paused: boolean; ready: boolean; problems: string[]; label: string };
@@ -15,7 +16,7 @@ export const useShell = () => useContext(ShellCtx);
 const NAV = [
   ["/", "nav.overview"], ["/prospects", "nav.prospects"], ["/imports", "nav.imports"], ["/sources", "nav.sources"],
   ["/campaigns", "nav.campaigns"], ["/outbox", "nav.outbox"], ["/inbox", "nav.inbox"], ["/projects", "nav.projects"], ["/payments", "nav.payments"],
-  ["/reports", "nav.reports"], ["/setup", "nav.setup"], ["/mail", "nav.mail"], ["/diagnostics", "nav.diagnostics"],
+  ["/reports", "nav.reports"], ["/data", "nav.data"], ["/setup", "nav.setup"], ["/mail", "nav.mail"], ["/diagnostics", "nav.diagnostics"],
 ] as const;
 
 export function MailMode({ t, onChange }: { t: Transport | null; onChange: () => void }) {
@@ -77,6 +78,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="main">
           <div className="topbar">
             <MailMode t={mail} onChange={refreshMail} />
+            <TimerBar />
             <span className="muted">
               {me.display_name} · {me.app_env}
             </span>
