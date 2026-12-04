@@ -46,7 +46,8 @@ worker (python -m app.worker) ──► db, SMTP (Mailpit in development)
 | `reports.py` | Cohort reporting by channel, niche, market and first-contact month, with denominators and sample flags |
 | `exports.py` | Background export jobs (full JSON bundle with provenance and suppressions, CSVs with formula neutralization), suppression import |
 | `retention.py` | Retention policies per data class, preview/apply, scheduled runs, prospect erasure |
-| `url_guard.py` | Destination policy for any future website fetch (no fetching exists) |
+| `url_guard.py` | Destination policy: scheme, credentials, port, internal names, every resolved address |
+| `sitecheck.py` | Optional website check (off by default): pinned, bounded GETs behind `url_guard`; worker queue; objective observations only |
 | `api.py`, `main.py` | HTTP layer, error mapping, security headers, public unsubscribe |
 | `bootstrap.py`, `cli.py`, `worker.py` | Workspace init, starter price book, demo seed, CLI (incl. `import-suppressions`), worker loop (dispatch, mailbox sync, exports, hourly care periods and retention) |
 | `infra/backup/caw-backup.sh` | Backup, restore check and restore, run in the `backup` tool container; records `backup_runs` |
@@ -58,7 +59,7 @@ worker (python -m app.worker) ──► db, SMTP (Mailpit in development)
 - **Sources and research**: `source_policies`, `import_batches`, `import_rows`, `import_mapping_profiles`, `companies` (legal entity), `locations` (establishment), `contacts`, `evidence`, `turnover_observations`, `revenue_scenarios`, `opportunities`, `qualification_runs`.
 - **Commercial**: `quote_versions`, `quote_items`, `proposals`, `projects`, `invoices`, `payment_entries`, `payment_allocations`, `tasks`, `time_entries`, `expenses`.
 - **Outreach**: `contact_permissions`, `eligibility_reviews`, `suppressions`, `unsubscribe_tokens`, `threads`, `drafts`, `message_versions`, `message_approvals`, `send_intents`, `send_intent_history`, `send_attempts`, `inbound_messages`, `campaigns`.
-- **Delivery and learning** (Phase 4): `change_requests`, `content_items`, `revision_rounds`, `handovers`, `care_plans`, `care_overage_decisions`, `work_timers`, `export_jobs`, `retention_policies`, `retention_runs`, `backup_runs` (not workspace-scoped: a dump covers the database). New columns: payment reversal, invoice kind/period/care plan/change request/void reason, project client acceptance and content override, task status reason, expense category/evidence, opportunity erasure.
+- **Delivery and learning** (Phase 4): `change_requests`, `content_items`, `revision_rounds`, `handovers`, `care_plans`, `care_overage_decisions`, `work_timers`, `export_jobs`, `retention_policies`, `retention_runs`, `backup_runs` (not workspace-scoped: a dump covers the database), `website_checks` (queue and dated result per check). New columns: payment reversal, invoice kind/period/care plan/change request/void reason, project client acceptance and content override, task status reason, expense category/evidence, opportunity erasure.
 - **Mail operations** (Phase 3): `mail_transports` (one per sender, encrypted passwords, limits, live switch), `sender_readiness_checks`, `mailbox_sync_states` (account, mailbox, UIDVALIDITY, last UID), `delivery_events` (bounces, complaints, replies; separate from intent state).
 
 Every business table carries `workspace_id`; every query filters by the principal's workspace, and `get_owned()` turns another workspace's id into 404.
@@ -83,7 +84,7 @@ Every business table carries `workspace_id`; every query filters by the principa
 - **Outbox in PostgreSQL** rather than a queue service: one durable source of truth for what was approved, attempted and accepted.
 - **No ORM-level soft magic**: money is `Numeric` + `Decimal` end to end; the API serializes money as strings.
 - **Frontend types are hand-written `any` at the edges for now**; `npm run gen:api` can generate types from `/api/openapi.json` when the API stabilizes.
-- **Forward-only migrations**: `0001` (Phases 0–1), `0002` (Phase 2 tables and columns), `0003` (immutability triggers), `0004` (Phase 3 mail operations; inbound deduplication by account, mailbox, UIDVALIDITY and UID), `0005` (Phase 4 delivery operations; partial unique index makes one care invoice per plan and period).
+- **Forward-only migrations**: `0001` (Phases 0–1), `0002` (Phase 2 tables and columns), `0003` (immutability triggers), `0004` (Phase 3 mail operations; inbound deduplication by account, mailbox, UIDVALIDITY and UID), `0005` (Phase 4 delivery operations; partial unique index makes one care invoice per plan and period), `0006` (website checks).
 - **Development always uses the sink**: outside production the dispatcher ignores the configured provider. Live mail cannot be reached by accident from a dev or test environment.
 - **Local IMAP fixture rather than a mail server image**: a ~200-line standard-library server reading Mailpit's API keeps the stack small and makes UIDVALIDITY changes reproducible (restart the service).
 - **Exports stored in PostgreSQL** (`bytea`, 50 MB cap) rather than on a volume: one place to back up, authenticated download, expiry by the retention job.

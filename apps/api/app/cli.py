@@ -28,6 +28,10 @@ def main(argv: list[str] | None = None) -> int:
         with SessionLocal() as db:
             if args.cmd == "create-owner":
                 pw = getpass.getpass("Password (min 12 chars): ")
+                if not sys.stdin.isatty():
+                    pw = pw.rstrip(chr(13))  # piped from a file written on Windows (CRLF)
+                if sys.stdin.isatty() and getpass.getpass("Repeat the password: ") != pw:
+                    raise DomainError("password_mismatch", "The two passwords differ; nothing was created.")
                 bootstrap.create_owner_with_workspace(db, args.email, pw, args.name)
                 print("Owner created.")
             elif args.cmd == "seed-demo":

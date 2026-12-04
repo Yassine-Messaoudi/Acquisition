@@ -9,7 +9,7 @@ import time
 
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from . import care, dispatch, exports, mailsync, retention
+from . import care, dispatch, exports, mailsync, retention, sitecheck
 from .config import get_settings
 from .db import SessionLocal, utcnow
 from .models import WorkerHeartbeat
@@ -32,6 +32,10 @@ def heartbeat(worker_id: str, details: dict) -> None:
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+    problems = get_settings().production_problems()
+    if problems:  # same refusal as the API: a misconfigured production worker must not send or sync anything
+        log.error("Refusing to start in production: %s", " ".join(problems))
+        raise SystemExit(1)
     signal.signal(signal.SIGTERM, _handle)
     signal.signal(signal.SIGINT, _handle)
     worker_id = f"{socket.gethostname()}-{os.getpid()}"
@@ -63,6 +67,7 @@ def main() -> None:
                         log.exception("%s failed", name)
             did = dispatch.run_once(worker_id)
             did = exports.run_once() or did
+            did = sitecheck.run_once() or did
             if did:
                 processed += 1
             else:

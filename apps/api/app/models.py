@@ -1006,7 +1006,7 @@ class Task(IdMixin, Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("projects.id"), index=True)
     opportunity_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("opportunities.id"), index=True)
     title: Mapped[str] = mapped_column(Text)
-    kind: Mapped[str] = mapped_column(String(30), default="general")  # milestone|reply_needed|general
+    kind: Mapped[str] = mapped_column(String(30), default="general")  # milestone|reply_needed|mail_review|care|change_request|general
     milestone_order: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(20), default="todo")  # todo|doing|done|not_applicable
     status_reason: Mapped[str | None] = mapped_column(Text)
@@ -1252,3 +1252,23 @@ class BackupRun(IdMixin, Base):
     sha256: Mapped[str | None] = mapped_column(String(64))
     counts: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
     details: Mapped[str | None] = mapped_column(Text)
+
+
+class WebsiteCheck(IdMixin, Base):
+    """One permitted, bounded check of a prospect's own website (spec §5.4, §12 §9). Off unless WEBSITE_CHECKS_ENABLED."""
+    __tablename__ = "website_checks"
+    __table_args__ = (CheckConstraint("status in ('queued','running','done','failed')", name="website_check_status"),
+                      Index("ix_website_check_ready", "status", "created_at"),
+                      Index("ix_website_check_host", "workspace_id", "host", "created_at"))
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    location_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("locations.id"), index=True)
+    url: Mapped[str] = mapped_column(Text)
+    host: Mapped[str] = mapped_column(String(255))
+    status: Mapped[str] = mapped_column(String(20), default="queued")
+    requested_by: Mapped[uuid.UUID | None] = mapped_column(UUIDT)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    result: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    error: Mapped[str | None] = mapped_column(Text)

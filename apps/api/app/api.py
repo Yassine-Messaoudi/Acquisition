@@ -13,7 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from . import (campaigns, care, commerce, delivery, dnscheck, eligibility, exports, financials, imports, inbox, mailconfig,
-               mailops, mailparse, mailsync, outreach, qualification, reports, retention, scenarios, url_guard)
+               mailops, mailparse, mailsync, outreach, qualification, reports, retention, scenarios, sitecheck, url_guard)
 from . import evidence as evidence_rules
 from .auth import CSRF_COOKIE, SESSION_COOKIE, Principal, current_principal, login, logout
 from .config import get_settings
@@ -615,6 +615,10 @@ def opps_get(opp_id: str, principal: Principal = P, db: Session = DB):
                      "country": loc.country, "phone": loc.phone, "activity": loc.activity, "website_url": loc.website_url,
                      "website_status": loc.website_status, "website_checked_at": iso(loc.website_checked_at),
                      "timezone": loc.timezone, "version": loc.version},
+        "website_checks": [sitecheck.check_out(c) for c in db.scalars(
+            select(sitecheck.WebsiteCheck).where(sitecheck.WebsiteCheck.location_id == loc.id)
+            .order_by(sitecheck.WebsiteCheck.created_at.desc()).limit(5)).all()],
+        "website_checks_enabled": sitecheck.enabled(),
         "other_locations": [{"id": str(l.id), "trading_name": l.trading_name, "locality": l.locality}
                             for l in all_locs.values() if l.id != loc.id],
         "contacts": [contact_out(db, c, sender.id) for c in contacts],
@@ -1771,7 +1775,8 @@ def diagnostics(principal: Principal = P, db: Session = DB):
                  "send_window": s.send_window or "disabled", "outbox_states": states,
                  "oldest_scheduled": iso(oldest)},
         "inbox": _inbox_diag(db, principal),
-        "website_checks": "Automated fetching is disabled. URL safety validation only.",
+        "website_checks": ("Enabled: bounded checks of a prospect's own site, run by the worker behind the destination policy."
+                           if sitecheck.enabled() else "Automated fetching is disabled. URL safety validation only."),
         "backups": _backup_diag(db),
         "exports_pending": db.scalar(select(func.count()).select_from(exports.ExportJob).where(
             exports.ExportJob.workspace_id == ws, exports.ExportJob.status.in_(("queued", "running")))) or 0,
@@ -1791,6 +1796,21 @@ def tools_url_safety(body: UrlIn, principal: Principal = P):
         return {"allowed": True, "message": "This URL passes the destination policy. No request was made."}
     except DomainError as e:
         return {"allowed": False, "message": e.message}
+
+
+@router.post("/locations/{location_id}/website-check", status_code=202)
+def request_website_check(location_id: uuid.UUID, principal: Principal = P, db: Session = DB):
+    job = sitecheck.request_check(db, principal.workspace_id, location_id, principal.user_id)
+    db.commit()
+    return sitecheck.check_out(job)
+
+
+@router.get("/website-checks/{check_id}")
+def get_website_check(check_id: uuid.UUID, principal: Principal = P, db: Session = DB):
+    c = db.get(sitecheck.WebsiteCheck, check_id)
+    if c is None or c.workspace_id != principal.workspace_id:
+        raise DomainError("not_found", "Check not found.", 404)
+    return sitecheck.check_out(c)
 
 
 # =========================================================================== production mail (Phase 3)

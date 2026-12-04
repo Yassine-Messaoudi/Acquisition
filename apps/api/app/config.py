@@ -49,6 +49,10 @@ class Settings(BaseSettings):
     # submission is aborted after DATA was transmitted (delivery uncertain).
     dev_fault_uncertain_recipients: str = ""
 
+    # Optional website checks (spec §12 §9). Off by default; when enabled, also restrict the worker's network egress.
+    website_checks_enabled: bool = False
+    website_check_min_hours_per_host: int = 24
+
     # Limits
     import_max_bytes: int = 5 * 1024 * 1024
     import_max_rows: int = 20000

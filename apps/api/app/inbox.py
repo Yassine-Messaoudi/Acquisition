@@ -137,13 +137,13 @@ def _apply_effects(db: Session, workspace_id, msg: InboundMessage, thread: Threa
     sender = get_sender(db, workspace_id)
     if cls in ("bounce", "complaint"):
         # Parsed reports are handled by mailsync (matched to a real attempt); anything reaching here needs review.
-        create_task(db, workspace_id, f"Review delivery report from {msg.from_email}", kind="reply_needed",
+        create_task(db, workspace_id, f"Review delivery report from {msg.from_email}", kind="mail_review",
                     opportunity_id=thread.opportunity_id if thread else None)
         return
     if cls == "auto_reply" or thread is None:
         if thread is None and cls != "auto_reply":
             create_task(db, workspace_id, f"Match inbound message from {msg.from_email} to a conversation",
-                        kind="reply_needed")
+                        kind="mail_review")
         return
     thread.last_in_at = msg.received_at
     paused = pause_thread_followups(db, thread, f"{cls} received; follow-ups paused until you decide")

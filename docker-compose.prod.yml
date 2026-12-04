@@ -1,0 +1,75 @@
+# Production override. Use together with the base file and a production env file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build
+#
+# Differences from development: APP_ENV=production (the API and worker refuse to start with weak or development
+# settings), HTTPS on your domain through Caddy (automatic certificates), no local mail sink or IMAP fixture, no
+# development owner bootstrap, secrets required instead of defaulted. Sending stays globally paused until the owner
+# completes the Mail transport readiness checks and switches live sending on. See docs/DEPLOYMENT.md.
+
+x-prod-env: &prod-env
+  APP_ENV: production
+  DATABASE_URL: postgresql+psycopg://caw:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@db:5432/caw
+  SECRET_KEY: ${SECRET_KEY:?set SECRET_KEY (at least 32 random characters)}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?set PUBLIC_BASE_URL (https://your-domain)}
+  MAIL_CREDENTIALS_KEY: ${MAIL_CREDENTIALS_KEY:?set MAIL_CREDENTIALS_KEY (a Fernet key)}
+  OWNER_EMAIL: ""
+  OWNER_PASSWORD: ""
+  # Provider SMTP/IMAP are entered in the app (Mail transport) and stored encrypted; nothing points at a fixture.
+  SMTP_HOST: ""
+  SMTP_PORT: "587"
+  SMTP_SECURITY: starttls
+  SMTP_USERNAME: ""
+  SMTP_PASSWORD: ""
+  IMAP_HOST: ""
+  IMAP_USERNAME: ""
+  IMAP_PASSWORD: ""
+  IMAP_SECURITY: tls
+  IMAP_PORT: "993"
+  DEV_FAULT_UNCERTAIN_RECIPIENTS: ""
+  MAIL_DAILY_LIMIT: ${MAIL_DAILY_LIMIT:-10}
+  SEND_WINDOW: ${SEND_WINDOW:-08:00-18:30}
+  IMAP_SYNC_SECONDS: ${IMAP_SYNC_SECONDS:-120}
+  WEBSITE_CHECKS_ENABLED: ${WEBSITE_CHECKS_ENABLED:-false}
+  WEBSITE_CHECK_MIN_HOURS_PER_HOST: ${WEBSITE_CHECK_MIN_HOURS_PER_HOST:-24}
+
+services:
+  db:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+
+  # Development-only services: kept out of production by an inactive profile.
+  mailpit:
+    profiles: ["development-only"]
+  imap-fixture:
+    profiles: ["development-only"]
+
+  migrate:
+    environment: *prod-env
+    command: ["alembic", "upgrade", "head"]
+
+  api:
+    environment: *prod-env
+
+  worker:
+    environment: *prod-env
+
+  proxy:
+    ports: !override
+      - "${CAW_BIND:-0.0.0.0}:${CAW_HTTP_PORT:-80}:80"
+      - "${CAW_BIND:-0.0.0.0}:${CAW_HTTPS_PORT:-443}:443"
+    environment:
+      CAW_DOMAIN: ${CAW_DOMAIN:?set CAW_DOMAIN (the host name in PUBLIC_BASE_URL)}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL (certificate expiry notices)}
+    volumes: !override
+      - ./infra/Caddyfile.prod:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+  backup:
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+
+volumes:
+  caddy_data:
+  caddy_config:

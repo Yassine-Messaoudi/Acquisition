@@ -15,6 +15,8 @@ x-api-env: &api-env
   SMTP_PASSWORD: ${SMTP_PASSWORD:-}
   MAIL_DAILY_LIMIT: ${MAIL_DAILY_LIMIT:-10}
   SEND_WINDOW: ${SEND_WINDOW:-}
+  WEBSITE_CHECKS_ENABLED: ${WEBSITE_CHECKS_ENABLED:-false}
+  WEBSITE_CHECK_MIN_HOURS_PER_HOST: ${WEBSITE_CHECK_MIN_HOURS_PER_HOST:-24}
   DEV_FAULT_UNCERTAIN_RECIPIENTS: ${DEV_FAULT_UNCERTAIN_RECIPIENTS:-}
   MAIL_CREDENTIALS_KEY: ${MAIL_CREDENTIALS_KEY:-}
   IMAP_HOST: ${IMAP_HOST:-imap-fixture}
@@ -43,7 +45,7 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     ports:
-      - "127.0.0.1:8025:8025"   # web UI to inspect captured mail
+      - "127.0.0.1:${CAW_MAIL_UI_PORT:-8025}:8025"   # web UI to inspect captured mail
     restart: unless-stopped
 
   imap-fixture:
@@ -96,7 +98,7 @@ services:
   proxy:
     image: caddy:2-alpine
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${CAW_HTTP_PORT:-8080}:8080"
     volumes:
       - ./infra/Caddyfile:/etc/caddy/Caddyfile:ro
     depends_on:

@@ -32,7 +32,21 @@
 
 ## Fetch boundary
 
-No component fetches prospect websites in Phases 0–1. `url_guard.py` defines the policy for any future fetcher and is tested now: http/https only, no credentials in URLs, ports 80/443 only, no internal hostnames (`localhost`, `*.internal`, metadata names), and every resolved address of every redirect hop must be public (loopback, private, link-local incl. 169.254.169.254, IPv4-mapped IPv6 and unique-local are rejected). The Diagnostics page offers a check that makes no request.
+Website checks are **off** unless `WEBSITE_CHECKS_ENABLED=true`. When off, nothing fetches prospect sites (the worker skips the queue and the API refuses requests).
+
+The policy (`url_guard.py`): http/https only, no credentials in URLs, ports 80/443 only, no internal host names (`localhost`, `*.internal`, metadata names), and every resolved address must be public. Loopback, private, link-local (including 169.254.169.254), multicast, reserved, IPv4-mapped IPv6 and unique-local addresses are rejected.
+
+The fetcher (`sitecheck.py`), run only by the worker:
+- **Pinned connection**: connects to an address the policy just approved, so there is no second, unchecked DNS lookup. TLS still verifies the certificate against the host name.
+- **Redirects**: followed by hand, at most 3; every hop and every probed internal link goes through the full policy again, so a DNS answer that changes between requests is caught.
+- **Bounds**: GET only, at most 7 requests per check, 1 s apart; 10 s per operation and 30 s per check; 512 KB body; compressed bodies are never decoded; one check per host per 24 h (`WEBSITE_CHECK_MIN_HOURS_PER_HOST`).
+- **Nothing forwarded**: a fixed set of headers. No cookies, authorization or proxy variables (`http.client` ignores `*_PROXY`; tested). No form submission, no sign-in, no JavaScript.
+- **What is stored**: the outcome, status, redirect chain, title (≤ 200 characters), contact routes as kinds and counts (email addresses are not stored), and the probed paths with their status. Results are deleted when the prospect is erased.
+- **Permissions**: refused when the company's source is prohibited or forbids enrichment.
+
+Not done by the application: network egress filtering. If checks are enabled on a server, firewall the worker to outbound TCP 80/443 on public addresses as a second layer.
+
+The Diagnostics page still offers a URL check that makes no request.
 
 ## Backups
 

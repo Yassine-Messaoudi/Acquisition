@@ -110,11 +110,11 @@ function PriceBook({ pb, reload }: { pb: any; reload: () => void }) {
       <div className="table-wrap"><table style={{ marginTop: 10 }}><thead><tr><th>Key</th><th>Label</th><th>Kind</th><th className="num">List price</th><th className="num">Est. hours</th><th className="num">Fixed cost</th><th>Why this price</th><th></th></tr></thead><tbody>
         {v.items.map((it: any, i: number) => (
           <tr key={i}><td>{it._new ? <input aria-label="Item key" value={it.item_key} onChange={(e) => setItem(i, "item_key", e.target.value)} /> : it.item_key} {it.is_example && <Badge>example</Badge>}</td>
-            <td><input value={it.label} onChange={(e) => setItem(i, "label", e.target.value)} /></td>
-            <td><select value={it.kind} onChange={(e) => setItem(i, "kind", e.target.value)}>{["package", "addon", "hourly", "recurring"].map((k) => <option key={k}>{k}</option>)}</select></td>
-            <td><input inputMode="decimal" value={it.list_price} onChange={(e) => setItem(i, "list_price", e.target.value)} /></td>
-            <td><input inputMode="decimal" value={it.est_hours} onChange={(e) => setItem(i, "est_hours", e.target.value)} /></td>
-            <td><input inputMode="decimal" value={it.fixed_cost} onChange={(e) => setItem(i, "fixed_cost", e.target.value)} /></td>
+            <td><input aria-label={`Label of ${it.item_key || "new item"}`} value={it.label} onChange={(e) => setItem(i, "label", e.target.value)} /></td>
+            <td><select aria-label={`Kind of ${it.item_key || "new item"}`} value={it.kind} onChange={(e) => setItem(i, "kind", e.target.value)}>{["package", "addon", "hourly", "recurring"].map((k) => <option key={k}>{k}</option>)}</select></td>
+            <td><input aria-label={`List price of ${it.item_key || "new item"}`} inputMode="decimal" value={it.list_price} onChange={(e) => setItem(i, "list_price", e.target.value)} /></td>
+            <td><input aria-label={`Estimated hours of ${it.item_key || "new item"}`} inputMode="decimal" value={it.est_hours} onChange={(e) => setItem(i, "est_hours", e.target.value)} /></td>
+            <td><input aria-label={`Fixed cost of ${it.item_key || "new item"}`} inputMode="decimal" value={it.fixed_cost} onChange={(e) => setItem(i, "fixed_cost", e.target.value)} /></td>
             <td><input aria-label="Price reason" value={it.price_reason || ""} placeholder="e.g. 5 h at cost + margin" onChange={(e) => setItem(i, "price_reason", e.target.value)} /></td>
             <td><button className="btn small" disabled={v.items.length <= 1} onClick={() => setV({ ...v, items: v.items.filter((_: any, j: number) => j !== i) })}>Remove</button></td></tr>
         ))}

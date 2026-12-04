@@ -85,7 +85,7 @@ function Invoices({ p, reload }: { p: any; reload: () => void }) {
     <Card title="Invoices" actions={p.economics.uninvoiced !== "0.00" && !["completed", "cancelled"].includes(p.status) && <ActionButton small onAction={async () => { await api(`/projects/${p.id}/balance-invoice`, { method: "POST" }); reload(); }}>Draft balance invoice</ActionButton>}>
       <div className="table-wrap"><table><thead><tr><th>No.</th><th>Kind</th><th>Status</th><th className="num">Total</th><th className="num">Settled</th><th className="num">Outstanding</th><th>Due</th><th></th></tr></thead><tbody>
         {p.invoices.map((i: any) => (
-          <tr key={i.id}><td>{i.invoice_no || <span className="muted">draft</span>}</td><td>{i.kind.replace("_", " ")}{i.period_start && <div className="muted">{i.period_start} → {i.period_end}</div>}{i.void_reason && <div className="muted">void: {i.void_reason}</div>}</td><td><StateBadge state={i.status === "issued" && i.outstanding === "0.00" ? "paid" : i.status} /></td>
+          <tr key={i.id}><td className="nowrap">{i.invoice_no || <span className="muted">draft</span>}</td><td>{i.kind.replace("_", " ")}{i.period_start && <div className="muted">{i.period_start} → {i.period_end}</div>}{i.void_reason && <div className="muted">void: {i.void_reason}</div>}</td><td><StateBadge state={i.status === "issued" && i.outstanding === "0.00" ? "paid" : i.status} /></td>
             <td className="num">{i.total}</td><td className="num">{i.settled}</td><td className="num">{i.outstanding}</td><td>{i.due_on || "—"}</td>
             <td className="row">{i.status === "draft" && <ActionButton small tone="primary" disabled={p.payment_readiness !== "verified"} onAction={async () => { await api(`/invoices/${i.id}/issue`, { method: "POST", json: {} }); reload(); }}>Issue</ActionButton>}
               {i.status !== "void" && i.settled === "0.00" && <ActionButton small tone="danger" onAction={async () => {
@@ -130,15 +130,15 @@ function PaymentRow({ x, issued, reload }: { x: any; issued: any[]; reload: () =
   const [amt, setAmt] = useState(x.unallocated);
   return (
     <tr>
-      <td>{x.received_on}</td><td>{x.entry_type}</td><td className="num">{x.gross_amount}</td><td className="num">{x.fee_amount}</td><td className="num">{x.net_amount}</td>
+      <td className="nowrap">{x.received_on}</td><td>{x.entry_type}</td><td className="num">{x.gross_amount}</td><td className="num">{x.fee_amount}</td><td className="num">{x.net_amount}</td>
       <td><StateBadge state={x.status} /> <span className="muted">{x.reference}</span>{x.reversal_reason && <div className="muted">reversed: {x.reversal_reason}</div>}</td><td className="num">{x.unallocated}</td>
       <td className="row">
         {x.status === "unverified" && <>
           <ActionButton small tone="primary" onAction={async () => { await api(`/payments/${x.id}/verify`, { method: "POST", json: { action: "verify" } }); reload(); }}>Verify</ActionButton>
           <ActionButton small tone="danger" onAction={async () => { await api(`/payments/${x.id}/verify`, { method: "POST", json: { action: "reject" } }); reload(); }}>Reject</ActionButton></>}
         {x.status === "verified" && x.unallocated !== "0.00" && issued.length > 0 && <>
-          <select style={{ width: "auto" }} value={inv} onChange={(e) => setInv(e.target.value)}>{issued.map((i) => <option key={i.id} value={i.id}>{i.invoice_no} ({i.kind})</option>)}</select>
-          <input style={{ width: 90 }} value={amt} onChange={(e) => setAmt(e.target.value)} />
+          <select aria-label="Invoice to allocate to" style={{ width: "auto" }} value={inv} onChange={(e) => setInv(e.target.value)}>{issued.map((i) => <option key={i.id} value={i.id}>{i.invoice_no} ({i.kind})</option>)}</select>
+          <input aria-label="Amount to allocate" style={{ width: 90 }} value={amt} onChange={(e) => setAmt(e.target.value)} />
           <ActionButton small onAction={async () => { await api(`/payments/${x.id}/allocate`, { method: "POST", json: { invoice_id: inv, amount: amt } }); reload(); }}>Allocate</ActionButton></>}
         {x.status === "verified" && <ActionButton small tone="danger" onAction={async () => {
           const reason = window.prompt("Why is this entry reversed (e.g. transfer returned)? It stays in the ledger."); if (!reason) return;

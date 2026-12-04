@@ -13,7 +13,7 @@ export default function Inbox() {
   return (
     <>
       <PageHeader title="Inbox" sub="Any reply pauses queued messages on that conversation. Out-of-office and delivery reports are not counted as engagement." />
-      <div className="notice" style={{ marginBottom: 16 }}>IMAP synchronisation is not configured yet (Phase 3). In development, simulate replies from a conversation on the prospect's Messages tab.</div>
+      <div className="notice" style={{ marginBottom: 16 }}>Replies, bounces and complaints arrive through the mailbox synchronisation configured under Mail transport (see Diagnostics for its last run). In development you can also simulate a reply from a conversation on the prospect's Messages tab.</div>
       {loading && !d ? <Loading /> : error ? <ErrorBox error={error} onRetry={reload} /> : (
         <>
           {d.unmatched.length > 0 && (

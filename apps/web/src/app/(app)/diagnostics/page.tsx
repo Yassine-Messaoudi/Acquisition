@@ -29,7 +29,7 @@ export default function Diagnostics() {
             <dt>Daily limit</dt><dd>{d.mail.daily_limit}</dd><dt>Send window</dt><dd>{d.mail.send_window}</dd>
             <dt>Oldest scheduled</dt><dd>{d.mail.oldest_scheduled ? <Dt value={d.mail.oldest_scheduled} /> : "—"}</dd>
           </dl>
-          <p>{Object.entries(d.mail.outbox_states).map(([k, v]) => <Badge key={k}>{k}: {String(v)}</Badge>)}</p>
+          <p>{Object.entries(d.mail.outbox_states).map(([k, v]) => <Badge key={k}>{k.replaceAll("_", " ")}: {String(v)}</Badge>)}</p>
           <h3>Inbound mailbox</h3>
           <p className="muted">{d.inbox.imap} · every {d.inbox.sync_interval_seconds} s</p>
           {(d.inbox.mailboxes || []).map((m: any) => (
@@ -37,9 +37,19 @@ export default function Diagnostics() {
           ))}
         </Card>
       </div>
-      <Card title="Not yet configured">
-        <ul><li>{d.website_checks}</li><li>{d.backups}</li></ul>
-        <p className="muted">Limits: import {d.limits.import_max_bytes} bytes / {d.limits.import_max_rows} rows; page size {d.limits.page_size_max}.</p>
+      <Card title="Backups, exports and website checks">
+        <dl className="kv">
+          <dt>Last backup</dt><dd>{d.backups.last_backup
+            ? <><Badge tone={d.backups.last_backup.age_hours > 168 ? "warn" : "good"}>{Math.round(d.backups.last_backup.age_hours)} h ago</Badge> {d.backups.last_backup.file}</>
+            : <Badge tone="bad">none</Badge>}</dd>
+          <dt>Last restore check</dt><dd>{d.backups.last_restore_check
+            ? <><Badge tone="good">{Math.round(d.backups.last_restore_check.age_hours)} h ago</Badge> {d.backups.last_restore_check.file}</>
+            : <Badge tone="bad">none</Badge>}</dd>
+          <dt>Exports waiting</dt><dd>{d.exports_pending}</dd>
+          <dt>Website checks</dt><dd>{d.website_checks}</dd>
+        </dl>
+        {d.backups.warnings.map((w: string) => <div key={w} className="notice" style={{ marginTop: 6 }}>{w}</div>)}
+        <p className="muted">Details and commands: <a href="/data">Data &amp; backups</a>. Limits: import {d.limits.import_max_bytes} bytes / {d.limits.import_max_rows} rows; page size {d.limits.page_size_max}.</p>
       </Card>
       <Card title="URL safety check (no request is made)">
         <div className="row"><Field label="URL"><input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://garage.example" /></Field>

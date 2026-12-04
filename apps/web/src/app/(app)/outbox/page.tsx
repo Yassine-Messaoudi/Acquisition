@@ -42,7 +42,7 @@ export default function Outbox() {
   return (
     <>
       <PageHeader title="Outbox" sub="Accepted by transport means the mail server took the message — not that it reached an inbox or was read. Bounces, complaints and replies arrive later and are listed separately; they never rewrite the transmission state. Uncertain submissions are never retried automatically."
-        actions={<><select style={{ width: "auto" }} value={state} onChange={(e) => setState(e.target.value)}>{STATES.map((s) => <option key={s} value={s}>{s ? s.replaceAll("_", " ") : "All states"}</option>)}</select>
+        actions={<><select aria-label="Filter by state" style={{ width: "auto" }} value={state} onChange={(e) => setState(e.target.value)}>{STATES.map((s) => <option key={s} value={s}>{s ? s.replaceAll("_", " ") : "All states"}</option>)}</select>
           <button className="btn" onClick={reload}>Refresh</button></>} />
       <Card>
         {loading && !data ? <Loading /> : error ? <ErrorBox error={error} /> : !data?.length ? <Empty>No messages.</Empty> : (

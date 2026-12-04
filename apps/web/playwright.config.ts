@@ -11,5 +11,7 @@ export default defineConfig({
     channel: "msedge",
     headless: true,
     trace: "retain-on-failure",
+    // Local production rehearsal only (Caddy's internal certificate): E2E_IGNORE_HTTPS_ERRORS=1.
+    ignoreHTTPSErrors: !!process.env.E2E_IGNORE_HTTPS_ERRORS,
   },
 });

@@ -9,7 +9,7 @@ from app.shared import email_key
 
 def source(db, ws, **kw):
     s = SourcePolicy(workspace_id=ws, name=kw.pop("name", "Test source"), source_type="csv_file",
-                     status=kw.pop("status", "approved"), perm_retention="yes", perm_enrichment="yes", perm_export="yes",
+                     status=kw.pop("status", "approved"), perm_retention="yes", perm_enrichment=kw.pop("perm_enrichment", "yes"), perm_export="yes",
                      perm_prospecting=kw.pop("perm_prospecting", "yes"), explanation="test", is_fixture=True, **kw)
     db.add(s)
     db.flush()

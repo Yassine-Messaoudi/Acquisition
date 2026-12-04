@@ -4,6 +4,8 @@ import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Badge, Card, Dt, Empty, ErrorBox, Loading, Money, PageHeader, useLoad } from "@/components/ui";
 
+const TASK_KIND: Record<string, string> = { reply_needed: "reply", mail_review: "mail review", change_request: "change request" };
+
 export default function Overview() {
   const { t } = useI18n();
   const { data, error, loading, reload } = useLoad(() => api("/overview"));
@@ -47,7 +49,7 @@ export default function Overview() {
                 {d.tasks.map((x: any) => (
                   <tr key={x.id}>
                     <td>{x.opportunity_id ? <Link href={`/prospects/${x.opportunity_id}`}>{x.title}</Link> : x.project_id ? <Link href={`/projects/${x.project_id}`}>{x.title}</Link> : x.title}</td>
-                    <td><Badge>{x.kind.replaceAll("_", " ")}</Badge></td>
+                    <td><Badge>{TASK_KIND[x.kind] || x.kind.replaceAll("_", " ")}</Badge></td>
                     <td className="muted"><Dt value={x.created_at} /></td>
                   </tr>
                 ))}
@@ -68,7 +70,7 @@ export default function Overview() {
           {d.money_due.length === 0 ? <p className="muted">No issued invoice has an outstanding amount.</p> : (
             <table><tbody>
               {d.money_due.map((m: any) => (
-                <tr key={m.invoice_no}><td><Link href={`/projects/${m.project_id}`}>{m.invoice_no}</Link> <Badge>{m.kind}</Badge></td><td className="num"><Money amount={m.outstanding} currency={m.currency} /></td><td>due {m.due_on}</td></tr>
+                <tr key={m.invoice_no}><td><Link className="nowrap" href={`/projects/${m.project_id}`}>{m.invoice_no}</Link><div><Badge>{m.kind}</Badge></div></td><td className="num"><Money amount={m.outstanding} currency={m.currency} /></td><td>due <span className="nowrap">{m.due_on}</span></td></tr>
               ))}
             </tbody></table>
           )}

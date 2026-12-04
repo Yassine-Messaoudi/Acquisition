@@ -86,7 +86,7 @@ def sync_sender(sender_id: uuid.UUID, max_messages: int = 200) -> dict[str, Any]
                     db.rollback()
                     log.exception("inbound message %s/%s failed", cfg.mailbox, uid)
                     create_task(db, ws, f"Inbound message UID {uid} in {cfg.mailbox} could not be processed: "
-                                        f"{type(e).__name__}", kind="reply_needed")
+                                        f"{type(e).__name__}", kind="mail_review")
                     outcome = "error"
                 state = _state(db, ws, cfg.account, cfg.mailbox)
                 state.last_uid = max(state.last_uid, uid)
@@ -183,7 +183,7 @@ def process_raw(db: Session, ws, sender_id, account: str, mailbox: str, uidv: in
     if p.report_type or not email_key(p.from_email):
         # Unknown report types or messages without a usable sender go to review.
         msg = _store(db, ws, account, mailbox, uidv, uid, p, "needs_matching", None)
-        create_task(db, ws, f"Review an inbound message that could not be classified ({p.subject[:80]})", kind="reply_needed")
+        create_task(db, ws, f"Review an inbound message that could not be classified ({p.subject[:80]})", kind="mail_review")
         return "needs_review" if msg else "skipped"
 
     msg = inbox.ingest(
@@ -236,7 +236,7 @@ def _unmatched(db: Session, ws, msg: InboundMessage, p: mailparse.Parsed, why: s
     db.add(DeliveryEvent(workspace_id=ws, inbound_message_id=msg.id, kind="unmatched_report", trusted=False,
                          recipient_key=email_key(p.original_recipient or "") or None,
                          details={"report_type": p.report_type, "reason": why, "original_message_id": p.original_message_id}))
-    create_task(db, ws, f"Review a {p.report_type} report: {why}. No automatic action was taken.", kind="reply_needed")
+    create_task(db, ws, f"Review a {p.report_type} report: {why}. No automatic action was taken.", kind="mail_review")
     return "unmatched_report"
 
 
@@ -273,7 +273,7 @@ def _handle_dsn(db: Session, ws, sender: SenderBusiness, account, mailbox, uidv,
             audit(db, ws, None, "sender.paused_after_policy_bounce", "sender_business", sender.id,
                   reason=f"{r.status} {r.diagnostic or ''}"[:500])
             create_task(db, ws, f"Sending paused: a receiving server rejected your mail for policy/authentication "
-                                f"({r.status}). Review the sender configuration before resuming.", kind="reply_needed")
+                                f"({r.status}). Review the sender configuration before resuming.", kind="mail_review")
             outcome = "bounce_policy"
         elif kind == "soft":
             db.add(DeliveryEvent(kind="delayed" if r.action == "delayed" else "bounce_soft", **base))
@@ -290,7 +290,7 @@ def _handle_dsn(db: Session, ws, sender: SenderBusiness, account, mailbox, uidv,
         else:
             db.add(DeliveryEvent(kind="bounce_other", **base))
             create_task(db, ws, f"Review a permanent delivery failure to {mv.recipient_email} ({r.status}). "
-                                "It is not a clear address failure, so the address was not suppressed.", kind="reply_needed",
+                                "It is not a clear address failure, so the address was not suppressed.", kind="mail_review",
                         opportunity_id=thread.opportunity_id if thread else None)
             outcome = "bounce_other"
     return outcome
@@ -319,7 +319,7 @@ def _handle_arf(db: Session, ws, sender: SenderBusiness, account, mailbox, uidv,
         audit(db, ws, None, "sender.paused_after_complaints", "sender_business", sender.id,
               details={"complaints_30d": n, "threshold": lim["complaint_pause_threshold"]})
         create_task(db, ws, f"Sending paused after {n} complaint(s) in 30 days. Investigate before resuming.",
-                    kind="reply_needed")
+                    kind="mail_review")
     return "complaint"
 
 

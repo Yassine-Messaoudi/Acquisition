@@ -279,7 +279,7 @@ export function QualificationCard({ d, reload }: P) {
                 <td>{label(c.key)}</td>
                 <td className="num">{c.awarded}/{c.max}{(c.computed_awarded !== undefined) && <div className="muted">computed {c.computed_awarded}</div>}</td>
                 <td><Badge tone={c.knowledge_state === "unknown" || c.knowledge_state === "conflicting" ? "warn" : "neutral"}>{c.knowledge_state}</Badge>{(c.computed_awarded !== undefined) && <> <Badge tone="accent">manual</Badge></>}</td>
-                <td className="muted">{c.reason}{c.reviewer && c.computed_awarded === undefined && <div>Review: {c.reviewer}</div>}</td>
+                <td className="muted wrap-any">{c.reason}{c.reviewer && c.computed_awarded === undefined && <div>Review: {c.reviewer}</div>}</td>
                 <td>
                   {edit === c.key ? (
                     <div className="form">

@@ -25,7 +25,8 @@ def create_app() -> FastAPI:
     if problems:
         raise RuntimeError("Refusing to start in production: " + " ".join(problems))
     app = FastAPI(title="Client Acquisition Workspace API", version="0.1.0",
-                  docs_url=None if settings.is_production else "/api/docs", openapi_url="/api/openapi.json")
+                  docs_url=None if settings.is_production else "/api/docs",
+                  openapi_url=None if settings.is_production else "/api/openapi.json")
 
     @app.exception_handler(DomainError)
     async def domain_error(_: Request, exc: DomainError):

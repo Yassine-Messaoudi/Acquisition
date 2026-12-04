@@ -4,7 +4,7 @@ Last updated: 2026-12-04.
 
 ## Current phase
 
-**Phases 0–4 are done locally.** Phase 3 (controlled production mail) passes every local check, but it is **not production-certified**: no real provider, DNS or authentication result has been tested. Phase 4 adds delivery operations and learning; its backup was restored onto a fresh PostgreSQL server. Optional website inspection is **not** built. Phase 5 starts only after real operator use.
+**Phases 0–4 are done locally.** Phase 3 (controlled production mail) passes every local check, but it is **not production-certified**: no real provider, DNS or authentication result has been tested. Phase 4 adds delivery operations and learning; its backup was restored onto a fresh PostgreSQL server. Optional website inspection is built, **off by default**, and has been tested only against a local server. Phase 5 starts only after real operator use.
 
 ## Completed capabilities
 
@@ -83,6 +83,12 @@ Last updated: 2026-12-04.
   - `docker compose run --rm backup backup | verify | restore`: pg_dump custom format, SHA-256, key-table counts plus a hash of every suppression key.
   - `verify` restores into a fresh scratch database and compares; `restore` refuses without `--yes-replace-database`.
   - Runs are recorded in `backup_runs`; Diagnostics and Data & backups warn when there is no backup, it is older than 7 days, it has not been checked, or the last check failed.
+- **Website check** (optional, `WEBSITE_CHECKS_ENABLED`, off by default):
+  - The worker checks the saved URL once: HTTP answer, redirects (up to 3, each one re-vetted), HTTPS with a verified certificate, page title, visible contact routes (contact page, number of email and phone links, forms) and up to 3 internal links tested for 404/410.
+  - At most 7 GET requests, a 512 KB uncompressed body cap, a 30 s deadline, and one check per site per day.
+  - The connection goes to the address the policy approved (no second DNS lookup) while TLS still checks the host name. No cookies, authorization or proxy settings are sent, and forms are never submitted.
+  - Refused for sources that forbid enrichment. Email addresses found on the page are counted, not stored.
+  - Results are dated observations with their limits stated; a timeout or unknown host is "not proof the site is absent". Erasing a prospect deletes its check results.
 - **UI**:
   - Project page panels: content, milestones, revisions, change requests, invoices (void), payments (reverse), acceptance and handover, care plans, and expense categories.
   - New **Data & backups** page; reconciliation on Payments; cohorts on Reports; timer bar; erase and timer on the prospect page.
@@ -107,7 +113,32 @@ Last updated: 2026-12-04.
 - Migrations `0002` (schema) and `0003` (database immutability for scenarios, proposal content and quote calculations).
 - Playwright test of the Phase 2 commercial path with the installed Edge.
 
+## Deployment prepared (2026-12-04, not deployed)
+
+- `docker-compose.prod.yml` (production override: required secrets, no mail sink or fixture, migrate before start, ports 80/443), `infra/Caddyfile.prod` (automatic HTTPS, HSTS, CSP, 10 MB body limit), `.env.production.example`, `docs/DEPLOYMENT.md` (server to first readiness test, backups, updates, rollback).
+- The worker now refuses weak production settings like the API; the API schema/docs are not served in production; `create-owner` strips a trailing CR from a piped password.
+- Rehearsed locally over HTTPS on `caw.localhost` (see docs/VERIFICATION.md → Production rehearsal). After it: pytest 137 passed, `tsc` clean, `npm run e2e` 5 passed / 2 opt-in skipped on the rebuilt dev stack.
+- Not done, needs the owner: a server, domain, DNS, public certificate, mail provider, the readiness test, host firewall and scheduled off-site backups.
+
 ## Verified commands and results — Phase 4 (2026-12-04)
+
+Release review (same day, spec §15): see docs/VERIFICATION.md → Release review.
+
+| Command | Result |
+|---|---|
+| `npx playwright test e2e/journey.spec.ts` | **passed** on the dev stack and on a fresh installation (compose project `caw-clean`, ports 18080/18025) |
+| `npm run e2e` | **5 passed**, 2 opt-in skipped |
+| `E2E_REVIEW=1 npx playwright test e2e/review.spec.ts` | no findings at 1280/375 px; fixes listed in VERIFICATION (Diagnostics crash, Messages refresh after Send, unlabelled controls, layout and focus) |
+| `.venv/Scripts/python -m pytest -q` | **137 passed** |
+
+Website check addition (same day):
+
+| Command | Result |
+|---|---|
+| `alembic upgrade head` / `downgrade 0005` / `upgrade head` / `alembic check` on a scratch database | clean; `0006` adds `website_checks` |
+| `.venv/Scripts/python -m pytest -q` | **137 passed** (15 new in `test_sitecheck.py`) |
+| `npm run e2e` (checks off, the default) | **4 passed**, 1 skipped (the enabled-check spec) |
+| `E2E_SITECHECKS=1` spec against the stack with `WEBSITE_CHECKS_ENABLED=true` | **passed**: the metadata-service URL is refused before queueing; a fictional `.example` host is checked by the worker and shown as "host not found … not proof the site is absent". The stack was then switched back to the default (off) |
 
 | Command | Result |
 |---|---|
@@ -169,20 +200,19 @@ Details: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 - **Production mail not certified.** The adapters, checks and gate exist and pass locally, but no real provider, real DNS, real TLS certificate or real Authentication-Results has been exercised. Certification needs the owner's explicit authorization for one readiness test to a controlled recipient on a deployed instance. Local Mailpit success is not production certification.
 - DSN/ARF parsing follows the RFCs and was tested with fixtures; real provider formats (non-standard bounces) may land in review rather than being classified.
 - The opt-out reply detector recognises common English and French phrasings at the start of a reply; anything else is a human reply for the operator to reclassify.
-- **Browser automation covers the Phase 2 commercial path only.** The full Phase 1 journey is covered at API level by `test_main_journey` and was run manually in a browser.
+- Browser automation covers the main demonstration journey (`journey.spec.ts`), the Phase 2 commercial path and Phase 4 screens; the release-review sweep is opt-in (`E2E_REVIEW=1`).
 - **Backups are operator-run** (no scheduler on the host); the app warns when they are missing or stale. Encryption and off-site copy of the dump are the operator's job.
-- **Website inspection** (optional in Phase 4) is not built; no component fetches prospect sites.
+- **Website checks** have only been tested against a local server and a fictional host; no real website has been fetched. When enabled on a server, an egress firewall for the worker is still the operator's job: the compose file does not restrict outbound traffic.
 - **Retention periods** for research data, inbound bodies and import rows are deliberately unset: they need the owner's purpose and, where relevant, advice. Financial-record retention is not automated at all.
 - Care-plan periods are generated for at most the 12 latest periods; a voided period invoice is not recreated automatically.
 - Cohort "niche" uses the location's activity text as recorded (lower-cased); inconsistent spellings make separate cohorts.
 - Scenario models are limited to two (service capacity, transactions × average sale); others need their own validated model.
 - Mapping profiles match on the exact header set; a renamed column needs a new profile.
 - Many secondary UI strings in the new panels are English-only.
-- Website checks perform no network requests; only URL safety validation exists.
 - Some secondary UI strings are English-only; the FR/EN switch covers the navigation and shell.
 
 ## Next runnable milestone
 
-Phase 5 (spec §14.7) is driven by real operator use: measure bottlenecks first. Optional Phase 4 remainder: website inspection behind the tested `url_guard` boundary, only if wanted.
+Phase 5 (spec §14.7) is driven by real operator use: measure bottlenecks first. Nothing of Phases 0–4 remains to build.
 
 Before relying on live mail: deploy over HTTPS, set `MAIL_CREDENTIALS_KEY`, configure the provider on the Mail transport page, run the checks, and — only with the owner's explicit authorization — send the readiness test to a controlled recipient.

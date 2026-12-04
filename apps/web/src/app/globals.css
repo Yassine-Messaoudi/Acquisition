@@ -143,3 +143,14 @@ input:disabled, textarea:disabled, select:disabled { background: #f1f3f6; color:
 dl.compact { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; margin: 8px 0; }
 dl.compact dt { color: var(--muted, #666); }
 dl.compact dd { margin: 0; }
+.break { overflow-wrap: anywhere; }
+p.small { font-size: 12px; }
+/* Cards laid out by a grid get their spacing from the grid gap, not from the stacking rule. */
+.grid2 > .card + .card, .grid3 > .card + .card { margin-top: 0; }
+.nowrap { white-space: nowrap; }
+input[type="checkbox"], input[type="radio"] { width: auto; flex: 0 0 auto; margin: 0; }
+label.row { flex-wrap: nowrap; align-items: center; }
+td.wrap-any { overflow-wrap: anywhere; min-width: 140px; }
+/* Form fields always show focus (date inputs focus an inner part, which :focus-visible alone can miss). */
+input:focus, input:focus-within, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.grid2 + .card, .grid3 + .card, .card + .grid2, .card + .grid3, .grid2 + .grid2, .grid3 + .grid2, .grid2 + .grid3 { margin-top: 16px; }

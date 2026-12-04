@@ -30,6 +30,7 @@ from .models import (
     MarketRulePack, MessageApproval, MessageVersion, Opportunity, PaymentAllocation, PaymentEntry, PaymentReadiness,
     PriceBook, PriceBookItem, PriceBookVersion, Project, Proposal, QualificationRun, QuoteItem, QuoteVersion,
     RetentionPolicy, RevenueScenario, RevisionRound, SenderBusiness, SendIntent, SourcePolicy, Suppression, Task, Thread,
+    WebsiteCheck,
     TimeEntry, TurnoverObservation,
 )
 from .shared import DomainError, audit, sha256_hex
@@ -47,7 +48,7 @@ WS_TABLES = [
     TurnoverObservation, RevenueScenario, Opportunity, QualificationRun, ContactPermission, EligibilityReview, Suppression,
     Thread, MessageVersion, SendIntent, DeliveryEvent, Campaign, PriceBook, PriceBookVersion, QuoteVersion,
     Proposal, Project, Invoice, PaymentEntry, Task, TimeEntry, Expense, ChangeRequest, ContentItem, RevisionRound, Handover,
-    CarePlan, CareOverageDecision, RetentionPolicy,
+    CarePlan, CareOverageDecision, RetentionPolicy, WebsiteCheck,
 ]
 # Child tables without workspace_id, exported through their parent.
 CHILD_TABLES = [(PriceBookItem, "version_id", PriceBookVersion), (QuoteItem, "quote_version_id", QuoteVersion),

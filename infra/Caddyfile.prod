@@ -1,0 +1,28 @@
+# Production: one HTTPS origin on your domain. Caddy obtains and renews the certificate automatically
+# (ports 80 and 443 must reach this server). For a local rehearsal, CAW_DOMAIN=caw.localhost makes Caddy use
+# its own internal certificate authority instead of a public one.
+{
+	admin off
+	email {$ACME_EMAIL}
+}
+
+{$CAW_DOMAIN} {
+	encode gzip
+	request_body {
+		max_size 10MB
+	}
+	@api path /api/* /u/*
+	handle @api {
+		reverse_proxy api:8000
+	}
+	handle {
+		reverse_proxy web:3000
+	}
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=()"
+		Content-Security-Policy "frame-ancestors 'none'; base-uri 'self'; form-action 'self'; object-src 'none'"
+		Cross-Origin-Opener-Policy "same-origin"
+	}
+}

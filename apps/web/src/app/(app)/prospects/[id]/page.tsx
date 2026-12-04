@@ -298,7 +298,9 @@ function WebsiteTab({ d, reload }: P) {
   const [check, setCheck] = useState<any>(null);
   return (
     <Card title="Website assessment">
-      <p className="muted">Manual observations first. This version makes no automated requests to prospect sites. A basic HTTP check could never measure mobile usability, accessibility, search ranking, conversion loss or security.</p>
+      <p className="muted">Manual observations first. {d.website_checks_enabled
+        ? "An optional automated check can look at the saved URL once: the HTTP answer, redirects, HTTPS, the page title, visible contact routes and broken internal links."
+        : "Automated website checks are off in this installation, so no request is ever made to prospect sites."} A basic HTTP check never measures mobile usability, accessibility, search ranking, conversion loss or security.</p>
       <div className="form cols">
         <Field label="Status"><select value={v.website_status} onChange={(e) => setV({ ...v, website_status: e.target.value })}>
           {["not_searched", "no_link_in_source", "search_found_none", "social_or_booking_only", "independent_site_found", "owner_confirmed_none", "verified_problem"].map((s) => <option key={s} value={s}>{s.replaceAll("_", " ")}</option>)}</select></Field>
@@ -311,7 +313,62 @@ function WebsiteTab({ d, reload }: P) {
         {v.website_url && <a className="btn" href={v.website_url} target="_blank" rel="noopener noreferrer nofollow">Open in a new tab</a>}
       </div>
       {check && <div className={check.allowed ? "info-box" : "error"} style={{ marginTop: 10 }}>{check.message}</div>}
+      <SiteChecks d={d} reload={reload} saved={!!l.website_url && v.website_url === l.website_url} />
     </Card>
+  );
+}
+
+function SiteChecks({ d, reload, saved }: P & { saved: boolean }) {
+  const checks: any[] = d.website_checks || [];
+  const pending = checks.some((c) => c.status === "queued" || c.status === "running");
+  useEffect(() => {
+    if (!pending) return;
+    const t = setInterval(reload, 2000);
+    return () => clearInterval(t);
+  }, [pending, reload]);
+  if (!d.website_checks_enabled && checks.length === 0) return null;
+  return (
+    <>
+      <h3>Automated checks</h3>
+      {d.website_checks_enabled && <div className="row">
+        <ActionButton disabled={!saved || pending} onAction={async () => { await api(`/locations/${d.location.id}/website-check`, { method: "POST" }); reload(); }}>
+          Check the saved URL now</ActionButton>
+        <span className="muted">{saved ? "GET requests only, at most 7, one check per site per day. Forms are never submitted." : "Save the URL first."}</span>
+      </div>}
+      {checks.length === 0 ? <p className="muted">No automated check yet.</p> : checks.map((c) => <SiteCheck key={c.id} c={c} />)}
+    </>
+  );
+}
+
+const OUTCOME: Record<string, [string, "good" | "warn" | "bad" | "neutral"]> = {
+  ok: ["page answered", "good"], http_error: ["HTTP error", "warn"], too_many_redirects: ["too many redirects", "warn"],
+  tls_failed: ["HTTPS failed", "warn"], timeout: ["no answer in time", "neutral"], connection_failed: ["connection failed", "neutral"],
+  unresolvable: ["host not found", "neutral"], blocked: ["refused by policy", "bad"], stopped: ["stopped", "neutral"],
+};
+
+function SiteCheck({ c }: { c: any }) {
+  const r = c.result;
+  const [label, tone]: [string, "good" | "warn" | "bad" | "neutral"] = r ? (OUTCOME[r.outcome] || [r.outcome, "neutral"]) : ["", "neutral"];
+  return (
+    <div className="card inset" style={{ marginTop: 8 }}>
+      <div className="row"><StateBadge state={c.status} />{r && <Badge tone={tone}>{label}{r.http_status ? ` · ${r.http_status}` : ""}</Badge>}
+        <span className="muted"><Dt value={c.finished_at || c.created_at} /> · {c.host}</span></div>
+      {c.error && <div className="error">{c.error}</div>}
+      {r && <dl className="compact">
+        {r.note && <><dt>Note</dt><dd>{r.note}</dd></>}
+        {r.final_url && r.final_url !== r.requested_url && <><dt>Ended at</dt><dd className="break">{r.final_url}</dd></>}
+        {r.redirects?.length > 0 && <><dt>Redirects</dt><dd>{r.redirects.map((x: any) => `${x.status} → ${x.to}`).join(" · ")}</dd></>}
+        {r.http_status && <><dt>HTTPS</dt><dd>{r.https ? "yes, certificate verified" : "no (plain HTTP)"}{r.upgraded_to_https && ", redirected from HTTP"}</dd></>}
+        {r.title !== undefined && <><dt>Title</dt><dd>{r.title || <span className="muted">none</span>}</dd></>}
+        {r.contact_routes && <><dt>Contact routes</dt><dd>{r.contact_routes.length === 0 ? <span className="muted">none visible on the page</span>
+          : r.contact_routes.map((x: any) => x.kind === "contact_page" ? `contact page ${x.path}` : `${x.kind.replace("_", " ")} ×${x.count}`).join(" · ")}</dd></>}
+        {r.checked_paths && <><dt>Internal links</dt><dd>{r.checked_paths.length === 0 ? <span className="muted">none checked</span>
+          : r.checked_paths.map((x: any) => `${x.path} ${x.status ?? "–"}`).join(" · ")}
+          {r.broken_paths?.length > 0 && <> <Badge tone="warn">{r.broken_paths.length} broken</Badge></>}</dd></>}
+        {r.truncated && <><dt>Size</dt><dd>page longer than the 512 KB read limit; the rest was not read</dd></>}
+      </dl>}
+      {r && <p className="muted small">{r.limitations}</p>}
+    </div>
   );
 }
 
@@ -336,7 +393,7 @@ function CommercialTab({ d, reload }: P) {
             <table><thead><tr><th>Item</th><th className="num">List price</th><th className="num">Est. hours</th><th className="num">Quantity</th></tr></thead><tbody>
               {book.items.map((i: any) => (
                 <tr key={i.item_key}><td>{i.label} {i.is_example && <Badge>example</Badge>}{i.price_reason && <div className="muted">{i.price_reason}</div>}</td><td className="num">{i.list_price}</td><td className="num">{i.est_hours}</td>
-                  <td className="num"><input style={{ width: 70 }} inputMode="decimal" value={sel[i.item_key] || ""} placeholder="0" onChange={(e) => setSel({ ...sel, [i.item_key]: e.target.value })} /></td></tr>
+                  <td className="num"><input aria-label={`Quantity of ${i.label}`} style={{ width: 70 }} inputMode="decimal" value={sel[i.item_key] || ""} placeholder="0" onChange={(e) => setSel({ ...sel, [i.item_key]: e.target.value })} /></td></tr>
               ))}
             </tbody></table>
             <div className="form cols" style={{ marginTop: 10 }}>
@@ -398,6 +455,14 @@ function MessagesTab({ d, reload }: P) {
   const contacts = d.contacts.filter((c: any) => c.email);
   const [nd, setNd] = useState({ contact_id: contacts[0]?.id || "", template_key: "no_independent_website", language: "fr" });
   const initialTemplates = d.templates.filter((t: any) => t.step === "initial");
+  // While the worker is about to submit (due now or claimed), refresh so the outcome appears without a reload.
+  const inFlight = d.drafts.some((dr: any) => dr.intent && (["claimed", "dispatching"].includes(dr.intent.state)
+    || (dr.intent.state === "scheduled" && new Date(dr.intent.scheduled_for).getTime() < Date.now() + 60_000)));
+  useEffect(() => {
+    if (!inFlight) return;
+    const t = setInterval(reload, 3000);
+    return () => clearInterval(t);
+  }, [inFlight, reload]);
   return (
     <div className="stack">
       <Card title="New message">
@@ -504,7 +569,7 @@ function ThreadCard({ t, d, reload }: { t: any; d: any; reload: () => void }) {
       <details style={{ marginTop: 10 }}>
         <summary className="muted">Development: simulate an inbound reply on this conversation</summary>
         <div className="form" style={{ marginTop: 6 }}>
-          <textarea value={reply} placeholder="Reply text (fictional)" onChange={(e) => setReply(e.target.value)} />
+          <textarea aria-label="Synthetic reply text" value={reply} placeholder="Reply text (fictional)" onChange={(e) => setReply(e.target.value)} />
           <ActionButton onAction={async () => {
             const c = d.contacts.find((x: any) => x.id === t.contact_id);
             await api("/dev/inbound", { method: "POST", json: { from_email: c.email, subject: `Re: ${t.subject}`, body: reply, thread_id: t.id } });
@@ -526,7 +591,7 @@ function ProposalsTab({ d, reload }: P) {
         {!latest ? <p className="muted">Calculate a quote first (Commercial tab).</p> : (
           <div className="row">
             <span>From quote v{latest.version_no}: <Money amount={latest.final_price} currency={latest.currency} /></span>
-            <select style={{ width: "auto" }} value={lang} onChange={(e) => setLang(e.target.value)}><option value="fr">Français</option><option value="en">English</option></select>
+            <select aria-label="Proposal language" style={{ width: "auto" }} value={lang} onChange={(e) => setLang(e.target.value)}><option value="fr">Français</option><option value="en">English</option></select>
             <ActionButton tone="primary" onAction={async () => { await api(`/opportunities/${d.opportunity.id}/proposals`, { method: "POST", json: { quote_id: latest.id, language: lang } }); reload(); }}>Create proposal version</ActionButton>
           </div>
         )}

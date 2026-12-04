@@ -41,7 +41,7 @@ Then follow the main workflow in the browser:
 6. In the conversation, open "Development: simulate an inbound reply", ingest a fictional reply, classify it as interested in **Inbox**.
 7. **Proposals** → create a version, print view, mark as sent, record acceptance with evidence → a project is created.
 8. **Projects** → issue the deposit invoice, record a partial payment (gross + fee), verify, allocate; the project stays *planned* until the deposit is met, then becomes *ready*.
-9. Activate, log time and expenses, draft and issue the balance invoice, record and allocate the final payment, mark completed. **Reports** shows the realized contribution.
+9. Accept the content items (images and logos need a recorded right to use them), activate, log time and expenses, draft and issue the balance invoice, record and allocate the final payment, mark completed. **Reports** shows the realized contribution.
 
 The seeded cases cover the failure paths: opted-out contact, reply pausing a follow-up, uncertain SMTP outcome, internal URL rejected, restricted source, conflicting duplicate, DE/CH/US permission rules, partial deposit.
 
@@ -61,6 +61,8 @@ docker compose down -v
 
 - `APP_ENV=development` (default): local mail sink, dev owner bootstrap, fault injection and the synthetic-reply form are available.
 - `APP_ENV=production`: the API refuses to start with the development secret, a non-https `PUBLIC_BASE_URL`, `OWNER_PASSWORD` set, or dev fault injection. It also requires `MAIL_CREDENTIALS_KEY` (a Fernet key). Live sending stays off until every item on the Mail transport page passes (SMTP, IMAP, DNS, an authenticated test message to your own mailbox) **and** the owner switches it on. Create the owner with `python -m app.cli create-owner --email you@yourdomain`. See [docs/EMAIL_OPERATIONS.md](docs/EMAIL_OPERATIONS.md).
+- **Deploying to a server**: `docker compose -f docker-compose.yml -f docker-compose.prod.yml --env-file .env.production up -d --build`. Production HTTPS through Caddy, no mail sink or fixtures, and secrets are required. Follow [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) step by step.
+- `WEBSITE_CHECKS_ENABLED=true` (off by default, in any mode): the Website tab of a prospect offers **Check the saved URL now**. The worker then makes at most 7 GET requests to that site behind the destination policy (see [docs/SECURITY_AND_RETENTION.md](docs/SECURITY_AND_RETENTION.md#fetch-boundary)), one check per site per day. If you turn it on outside your own machine, also firewall the worker's outbound traffic to ports 80/443 on public addresses.
 
 ## Tests
 
@@ -84,6 +86,16 @@ Browser test (Playwright with the installed Microsoft Edge, no browser download)
 
 ```powershell
 cd apps/web; npm run e2e
+```
+
+`journey.spec.ts` runs the main demonstration (steps 1–9 above) through the interface on one new fictional garage per run, after `seed-demo`. Two specs are opt-in: the release review sweep (`E2E_REVIEW=1`: every page at 1280 px and 375 px, overflow, unlabelled controls, console errors, keyboard focus, proposal print view, error states; screenshots in `test-results/review/`) and the enabled website check.
+
+To rehearse a fresh installation beside a running one, use another project name and ports, e.g. `$env:CAW_HTTP_PORT="18080"; $env:CAW_MAIL_UI_PORT="18025"; docker compose -p caw-clean up -d --build` (with `PUBLIC_BASE_URL` matching in that copy's `.env`), then point the tests at it with `E2E_BASE_URL`. Against a local HTTPS rehearsal with Caddy's internal certificate, also set `E2E_IGNORE_HTTPS_ERRORS=1`.
+
+The enabled website check has its own spec, skipped by default. Start the stack with checks on, then run it with `E2E_SITECHECKS` set. It uses a fictional `.example` host, so no real site is contacted.
+
+```powershell
+$env:WEBSITE_CHECKS_ENABLED="true"; docker compose up -d api worker; cd apps/web; $env:E2E_SITECHECKS="1"; npx playwright test e2e/sitecheck.spec.ts
 ```
 
 ## Backup and restore

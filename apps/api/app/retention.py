@@ -17,7 +17,7 @@ from .db import SessionLocal, utcnow
 from .models import (
     Company, Contact, DeliveryEvent, Draft, Evidence, ExportJob, ImportBatch, ImportRow, InboundMessage, Location,
     LoginAttempt, MessageVersion, Opportunity, Project, RetentionPolicy, RetentionRun, SendAttempt, SendIntent, Suppression,
-    Thread, UserSession, Workspace,
+    Thread, UserSession, WebsiteCheck, Workspace,
 )
 from .shared import DomainError, audit
 
@@ -118,6 +118,7 @@ def erase_prospect(db: Session, ws, actor, opp: Opportunity, reason: str, suppre
     loc = db.get(Location, opp.location_id)
     loc.address = loc.postal_code = loc.phone = loc.website_url = None
     loc.trading_name = ERASED
+    db.execute(delete(WebsiteCheck).where(WebsiteCheck.location_id == loc.id))
     if not other_opps:
         co = db.get(Company, opp.company_id)
         co.legal_name, co.registry_id, co.financial_research_note = ERASED, None, None

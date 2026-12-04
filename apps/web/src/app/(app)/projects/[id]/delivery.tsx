@@ -121,6 +121,7 @@ export function Revisions({ p, reload }: { p: any; reload: () => void }) {
   const [reason, setReason] = useState("");
   return (
     <Card title={<>Revision rounds <Badge tone={beyond ? "warn" : "neutral"}>{used} of {r.allowance ?? "?"} agreed used</Badge></>}>
+      {r.rounds.length === 0 && <p className="muted">No revision round recorded.{r.allowance === null ? " The proposal does not state how many rounds are included." : ""}</p>}
       <ul className="checklist">{r.rounds.map((x: any) => (
         <li key={x.id} className={x.status === "done" ? "ok" : "todo"}>Round {x.round_no} ({x.requested_on}): {x.summary}
           {!x.within_allowance && <Badge tone="warn">{x.change_request_id ? "covered by a change request" : `absorbed: ${x.overage_reason}`}</Badge>}

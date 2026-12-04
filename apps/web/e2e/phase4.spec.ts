@@ -24,6 +24,7 @@ test("Phase 4: delivery panels, timer, reconciliation, cohorts and a background 
 
   await page.goto("/projects");
   const link = page.locator("table a[href^='/projects/']").first();
+  await link.waitFor({ timeout: 10_000 }).catch(() => undefined);
   test.skip((await link.count()) === 0, "no project in this local database");
   await link.click();
   await expect(page.getByRole("heading", { name: /Content intake/ })).toBeVisible();
@@ -51,4 +52,17 @@ test("Phase 4: delivery panels, timer, reconciliation, cohorts and a background 
   await page.getByRole("button", { name: "Prepare" }).nth(2).click(); // suppressions CSV
   await expect(page.getByRole("link", { name: /Download/ }).first()).toBeVisible({ timeout: 20_000 });
   await expect(page.getByRole("heading", { name: "Backups and restore checks" })).toBeVisible();
+});
+
+test("Website tab states that automated checks are off by default", async ({ page }) => {
+  await login(page);
+  await page.goto("/prospects");
+  const link = page.locator("table a[href^='/prospects/']").first();
+  await link.waitFor({ timeout: 10_000 }).catch(() => undefined);
+  test.skip((await link.count()) === 0, "no prospect in this local database");
+  await link.click();
+  await page.getByRole("tab", { name: "Website" }).click();
+  await expect(page.getByText("Automated website checks are off in this installation")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check the saved URL now" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Check URL against the fetch policy" }).or(page.getByRole("button", { name: "Save observation" })).first()).toBeVisible();
 });
