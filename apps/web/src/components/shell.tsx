@@ -14,7 +14,7 @@ const ShellCtx = createContext<{ refreshMail: () => void }>({ refreshMail: () =>
 export const useShell = () => useContext(ShellCtx);
 
 const NAV = [
-  ["/", "nav.overview"], ["/prospects", "nav.prospects"], ["/imports", "nav.imports"], ["/sources", "nav.sources"],
+  ["/", "nav.overview"], ["/prospects", "nav.prospects"], ["/map", "nav.map"], ["/imports", "nav.imports"], ["/sources", "nav.sources"],
   ["/campaigns", "nav.campaigns"], ["/outbox", "nav.outbox"], ["/inbox", "nav.inbox"], ["/projects", "nav.projects"], ["/payments", "nav.payments"],
   ["/reports", "nav.reports"], ["/data", "nav.data"], ["/setup", "nav.setup"], ["/mail", "nav.mail"], ["/diagnostics", "nav.diagnostics"],
 ] as const;

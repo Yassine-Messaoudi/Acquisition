@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     # Optional website checks (spec §12 §9). Off by default; when enabled, also restrict the worker's network egress.
     website_checks_enabled: bool = False
     website_check_min_hours_per_host: int = 24
+    # Map search: OpenStreetMap data through a public Overpass API instance (free; fair use, one search at a time).
+    # Comma-separated; tried in order when one is busy.
+    osm_overpass_url: str = ("https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter,"
+                             "https://overpass.kumi.systems/api/interpreter")
+    osm_min_seconds_between_searches: int = 5
 
     # Limits
     import_max_bytes: int = 5 * 1024 * 1024

@@ -6,6 +6,7 @@ type Lang = "en" | "fr";
 const dict: Record<string, { en: string; fr: string }> = {
   "nav.overview": { en: "Overview", fr: "Vue d'ensemble" },
   "nav.prospects": { en: "Prospects", fr: "Prospects" },
+  "nav.map": { en: "Map", fr: "Carte" },
   "nav.imports": { en: "Imports", fr: "Imports" },
   "nav.sources": { en: "Sources", fr: "Sources" },
   "nav.outbox": { en: "Outbox", fr: "Envois" },

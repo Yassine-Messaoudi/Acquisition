@@ -267,6 +267,7 @@ class Location(IdMixin, Base):
             "'independent_site_found','owner_confirmed_none','verified_problem')",
             name="location_website_status",
         ),
+        Index("uq_location_osm_ref", "workspace_id", "osm_ref", unique=True, postgresql_where=text("osm_ref IS NOT NULL")),
     )
     workspace_id: Mapped[uuid.UUID] = ws_fk()
     company_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("companies.id"), index=True)
@@ -284,6 +285,10 @@ class Location(IdMixin, Base):
     website_status: Mapped[str] = mapped_column(String(40), default="not_searched")
     website_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     timezone: Mapped[str | None] = mapped_column(String(60))
+    # Map position and OpenStreetMap element (e.g. "node/123") when the place was added from the map.
+    latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
+    osm_ref: Mapped[str | None] = mapped_column(String(40))
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
 

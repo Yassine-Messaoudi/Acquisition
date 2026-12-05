@@ -13,7 +13,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from . import (campaigns, care, commerce, contactlog, delivery, dnscheck, eligibility, exports, financials, imports, inbox, mailconfig,
-               mailops, mailparse, mailsync, outreach, qualification, reports, retention, scenarios, sitecheck, url_guard)
+               mailops, mailparse, mailsync, osm, outreach, qualification, reports, retention, scenarios, sitecheck, url_guard)
 from . import evidence as evidence_rules
 from .auth import CSRF_COOKIE, SESSION_COOKIE, Principal, current_principal, login, logout
 from .config import get_settings
@@ -1120,6 +1120,35 @@ class DraftIn(BaseModel):
     fields: dict[str, str] = {}
     thread_id: str | None = None
     follow_up_delay_days: int | None = None
+
+
+@router.get("/map/categories")
+def map_categories(principal: Principal = P):
+    return [{"key": k, "label": v[0]} for k, v in osm.CATEGORIES.items()]
+
+
+@router.get("/map/search")
+def map_search(category: str, country: str, south: float, west: float, north: float, east: float,
+               principal: Principal = P, db: Session = DB):
+    return osm.search(db, principal.workspace_id, category=category, country=country,
+                      south=south, west=west, north=north, east=east)
+
+
+@router.get("/map/prospects")
+def map_prospects(south: float, west: float, north: float, east: float, principal: Principal = P, db: Session = DB):
+    return osm.prospects_in(db, principal.workspace_id, south=south, west=west, north=north, east=east)
+
+
+class MapAddIn(BaseModel):
+    osm_refs: list[str]
+    country: str
+
+
+@router.post("/map/add", status_code=201)
+def map_add(body: MapAddIn, principal: Principal = P, db: Session = DB):
+    out = osm.add(db, principal.workspace_id, principal.user_id, osm_refs=body.osm_refs, country=body.country)
+    db.commit()
+    return out
 
 
 class ContactLogIn(BaseModel):

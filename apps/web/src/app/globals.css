@@ -154,3 +154,18 @@ td.wrap-any { overflow-wrap: anywhere; min-width: 140px; }
 /* Form fields always show focus (date inputs focus an inner part, which :focus-visible alone can miss). */
 input:focus, input:focus-within, select:focus, textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .grid2 + .card, .grid3 + .card, .card + .grid2, .card + .grid3, .grid2 + .grid2, .grid3 + .grid2, .grid2 + .grid3 { margin-top: 16px; }
+
+/* Map page */
+.map-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; margin: 16px 0; align-items: start; }
+.mapbox { height: 560px; border-radius: 8px; border: 1px solid var(--border, #e4e7ec); overflow: hidden; z-index: 0; }
+.mapbox-loading { display: flex; align-items: center; justify-content: center; color: #667085; background: #f2f4f7; }
+.map-details { margin-top: 0 !important; }
+.map-legend { flex-wrap: wrap; gap: 6px 18px; margin-top: 8px; }
+.map-legend label.row { gap: 6px; }
+.dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid #fff; box-shadow: 0 0 0 1px rgba(0,0,0,.25); vertical-align: -1px; }
+.dot.ring { background: #fff; border: 2.5px solid #1d2939; box-shadow: none; }
+tr.selected td { background: #eef4ff; }
+.map-controls .btn { width: 100%; }
+@media (max-width: 900px) { .map-layout { grid-template-columns: 1fr; } .mapbox { height: 420px; } }
+.map-results { max-height: 480px; overflow: auto; }
+.map-results thead th { position: sticky; top: 0; background: #fff; z-index: 1; }

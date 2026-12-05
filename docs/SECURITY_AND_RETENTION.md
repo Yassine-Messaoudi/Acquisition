@@ -48,6 +48,10 @@ Not done by the application: network egress filtering. If checks are enabled on 
 
 The Diagnostics page still offers a URL check that makes no request.
 
+### Map search (OpenStreetMap)
+
+The API calls configured public Overpass endpoints (`OSM_OVERPASS_URL`, HTTPS, fixed) with a query built only from a fixed category filter and the map rectangle: no workspace data, names or contacts are sent. The browser loads map tiles from `tile.openstreetmap.org`, which sees the viewed area and the user's IP address. Results are open data (ODbL) and are stored only when the owner adds a place; a missing website tag is recorded as an unverified observation, never as a verified fact.
+
 ## Backups
 
 `docker compose run --rm backup backup | verify <file> | restore <file> --yes-replace-database` (see README). Dumps go to `./backups` (git-ignored) with a SHA-256 file and key-table counts, including a hash of every suppression key. `verify` restores into a fresh scratch database and refuses a mismatch. A restore onto a new PostgreSQL server was rehearsed on 2026-12-04: owner login, suppressions and source provenance were intact.

@@ -113,6 +113,13 @@ Last updated: 2026-12-04.
 - Migrations `0002` (schema) and `0003` (database immutability for scenarios, proposal content and quote calculations).
 - Playwright test of the Phase 2 commercial path with the installed Edge.
 
+## Map with OpenStreetMap search (2026-12-05)
+
+- **Map page** (Leaflet, OpenStreetMap tiles): country and city pickers (CH, FR, DE, AT, BE, NL, LU, IT, ES, PT, GB, IE, MA, TN, DZ), 13 fixed business types, *Search this area* when zoomed to about a city. Red = no website listed, orange = social/booking page only, green = website listed, grey = not checked; own prospects drawn with a dark ring. Filters per colour, hide already added; details panel (phone, address, hours, website, link to OpenStreetMap); add one or up to 50 at a time; results list sorted red first.
+- **Backend** (`osm.py`, migration `0008`: `locations.latitude/longitude/osm_ref`, unique per workspace): Overpass queries built only from a fixed filter and the rectangle; area and result caps; one search per 5 s; busy public servers skipped in order; adding re-reads the places from OpenStreetMap and stores an unverified "no website" observation and an "OpenStreetMap (map search)" source (ODbL, prospecting rights left for the owner to decide).
+- Verified: pytest 145 passed (4 new in `test_osm.py`), `tsc` clean, `npm run e2e` 7 passed / 3 opt-in skipped; live search in Zürich passed (see VERIFICATION.md).
+- Limits: OpenStreetMap coverage varies by country and town (dense in Switzerland and Germany, thinner in some places); "no website listed" is a lead, not proof; the public Overpass servers are shared and sometimes busy. Manually added and CSV-imported prospects have no map position.
+
 ## Calls & visits, English only (2026-12-05)
 
 For the owner's own first use: local shops (barbers and similar) with no website, mostly without a published email, reached by phone or in person.

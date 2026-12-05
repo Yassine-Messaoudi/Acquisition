@@ -46,7 +46,7 @@ function SourceForm({ v, setV, onDone }: { v: any; setV: (x: any) => void; onDon
         <Field label="Publisher"><input value={v.publisher} onChange={set("publisher")} /></Field>
         <Field label="URL"><input value={v.url} onChange={set("url")} /></Field>
         <Field label="Terms / licence URL"><input value={v.terms_url} onChange={set("terms_url")} /></Field>
-        <Field label="Type"><select value={v.source_type} onChange={set("source_type")}>{["csv_file", "manual", "owner_supplied", "official_open_data"].map((o) => <option key={o}>{o}</option>)}</select></Field>
+        <Field label="Type"><select value={v.source_type} onChange={set("source_type")}>{["csv_file", "manual", "owner_supplied", "official_open_data", "open_data"].map((o) => <option key={o}>{o}</option>)}</select></Field>
         <Field label="Jurisdiction"><input maxLength={2} value={v.jurisdiction} onChange={set("jurisdiction")} /></Field>
         <Field label="Status"><select value={v.status} onChange={set("status")}>{["unknown", "approved", "restricted", "prohibited"].map((o) => <option key={o}>{o}</option>)}</select></Field>
         {yn("perm_retention")}{yn("perm_enrichment")}{yn("perm_export")}{yn("perm_prospecting")}
