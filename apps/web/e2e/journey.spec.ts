@@ -93,7 +93,7 @@ test("main demonstration journey, end to end in the browser", async ({ page }) =
   await expect(page.locator(".card", { hasText: "Quote v1" }).last()).toContainText("975.00");
 
   // 7. Compose, preview and send to the local sink.
-  await page.getByRole("tab", { name: "Messages" }).click();
+  await page.getByRole("tab", { name: "Emails" }).click();
   await page.getByRole("button", { name: "Create draft" }).click();
   const composer = page.locator(".card", { has: page.getByRole("button", { name: "Save draft" }) }).first();
   await composer.getByRole("combobox", { name: /^Supporting evidence/ }).selectOption({ index: 1 });
@@ -186,7 +186,7 @@ test("main demonstration journey, end to end in the browser", async ({ page }) =
   await expect(card(page, "Realized economics").locator("tr", { hasText: "EUR" })).toContainText("975.00");
   await expect(card(page, "Payment ledger").getByText(`E2E-${stamp}-3`)).toBeVisible();
   await page.goto(`/prospects/${oppId}`);
-  await page.getByRole("tab", { name: "Messages" }).click();
+  await page.getByRole("tab", { name: "Emails" }).click();
   await expect(page.getByText(/accepted by transport/).first()).toBeVisible();
   await expect(page.getByText(/From .*garage-parcours/).first()).toBeVisible();
 });

@@ -8,10 +8,11 @@ import {
 } from "@/components/ui";
 import { CommercialProfile, QualificationCard, ReportedFinancials, ScenarioCalculator } from "./research";
 import { StartTimer } from "@/components/timer";
+import { ContactLogTab } from "./contacts";
 
 const TABS = [
   { key: "overview", label: "Overview" }, { key: "evidence", label: "Evidence" }, { key: "website", label: "Website" },
-  { key: "commercial", label: "Commercial" }, { key: "messages", label: "Messages" }, { key: "proposals", label: "Proposals" },
+  { key: "commercial", label: "Commercial" }, { key: "contact", label: "Calls & visits" }, { key: "messages", label: "Emails" }, { key: "proposals", label: "Proposals" },
   { key: "activity", label: "Activity & time" },
 ];
 
@@ -44,12 +45,14 @@ export default function ProspectDetail() {
             reload();
           }}>Erase…</ActionButton>}</>}
       />
+      {d.opportunity.do_not_contact_at && !d.opportunity.erased_at && <div className="notice">This business asked not to be contacted. Calls, visits and email are blocked (see Calls &amp; visits).</div>}
       {d.opportunity.erased_at && <div className="notice">Erased on {new Date(d.opportunity.erased_at).toLocaleDateString()}: {d.opportunity.erasure_reason}. Personal and research details were removed; any suppression is kept.</div>}
       <Tabs tabs={TABS} active={tab} onChange={change} />
       {tab === "overview" && <OverviewTab d={d} reload={reload} />}
       {tab === "evidence" && <EvidenceTab d={d} reload={reload} />}
       {tab === "website" && <WebsiteTab d={d} reload={reload} />}
       {tab === "commercial" && <CommercialTab d={d} reload={reload} />}
+      {tab === "contact" && <ContactLogTab d={d} reload={reload} />}
       {tab === "messages" && <MessagesTab d={d} reload={reload} />}
       {tab === "proposals" && <ProposalsTab d={d} reload={reload} />}
       {tab === "activity" && <ActivityTab d={d} reload={reload} />}
@@ -453,7 +456,7 @@ function QuoteView({ q }: { q: any }) {
 // ------------------------------------------------------------------ messages
 function MessagesTab({ d, reload }: P) {
   const contacts = d.contacts.filter((c: any) => c.email);
-  const [nd, setNd] = useState({ contact_id: contacts[0]?.id || "", template_key: "no_independent_website", language: "fr" });
+  const [nd, setNd] = useState({ contact_id: contacts[0]?.id || "", template_key: "no_independent_website", language: "en" });
   const initialTemplates = d.templates.filter((t: any) => t.step === "initial");
   // While the worker is about to submit (due now or claimed), refresh so the outcome appears without a reload.
   const inFlight = d.drafts.some((dr: any) => dr.intent && (["claimed", "dispatching"].includes(dr.intent.state)
@@ -470,7 +473,6 @@ function MessagesTab({ d, reload }: P) {
           <div className="form cols">
             <Field label="Recipient"><select value={nd.contact_id} onChange={(e) => setNd({ ...nd, contact_id: e.target.value })}>{contacts.map((c: any) => <option key={c.id} value={c.id}>{c.email}</option>)}</select></Field>
             <Field label="Playbook template"><select value={nd.template_key} onChange={(e) => setNd({ ...nd, template_key: e.target.value })}>{initialTemplates.map((t: any) => <option key={t.key} value={t.key}>{t.label}</option>)}</select></Field>
-            <Field label="Language"><select value={nd.language} onChange={(e) => setNd({ ...nd, language: e.target.value })}><option value="fr">Français</option><option value="en">English</option></select></Field>
             <ActionButton tone="primary" onAction={async () => { await api(`/opportunities/${d.opportunity.id}/drafts`, { method: "POST", json: { ...nd, fields: {} } }); reload(); }}>Create draft</ActionButton>
           </div>
         )}
@@ -557,11 +559,11 @@ function ThreadCard({ t, d, reload }: { t: any; d: any; reload: () => void }) {
       </div>
       <div className="row" style={{ marginTop: 8 }}>
         <ActionButton small onAction={async () => {
-          await api(`/opportunities/${d.opportunity.id}/drafts`, { method: "POST", json: { contact_id: t.contact_id, template_key: "follow_up", language: "fr", thread_id: t.id, follow_up_delay_days: 5, fields: {} } });
+          await api(`/opportunities/${d.opportunity.id}/drafts`, { method: "POST", json: { contact_id: t.contact_id, template_key: "follow_up", language: "en", thread_id: t.id, follow_up_delay_days: 5, fields: {} } });
           reload();
         }}>Draft one follow-up</ActionButton>
         <ActionButton small onAction={async () => {
-          await api(`/opportunities/${d.opportunity.id}/drafts`, { method: "POST", json: { contact_id: t.contact_id, template_key: "manual_reply", language: "fr", thread_id: t.id, fields: {} } });
+          await api(`/opportunities/${d.opportunity.id}/drafts`, { method: "POST", json: { contact_id: t.contact_id, template_key: "manual_reply", language: "en", thread_id: t.id, fields: {} } });
           reload();
         }}>Draft a reply</ActionButton>
         {t.automation_paused && <ActionButton small onAction={async () => { await api(`/inbox/threads/${t.id}`, { method: "PATCH", json: { automation_paused: false } }); reload(); }}>Resume automation</ActionButton>}
@@ -584,15 +586,13 @@ function ThreadCard({ t, d, reload }: { t: any; d: any; reload: () => void }) {
 // ------------------------------------------------------------------ proposals
 function ProposalsTab({ d, reload }: P) {
   const latest = d.quotes.find((q: any) => q.status !== "superseded");
-  const [lang, setLang] = useState("fr");
   return (
     <div className="stack">
       <Card title="Prepare a proposal">
         {!latest ? <p className="muted">Calculate a quote first (Commercial tab).</p> : (
           <div className="row">
             <span>From quote v{latest.version_no}: <Money amount={latest.final_price} currency={latest.currency} /></span>
-            <select aria-label="Proposal language" style={{ width: "auto" }} value={lang} onChange={(e) => setLang(e.target.value)}><option value="fr">Français</option><option value="en">English</option></select>
-            <ActionButton tone="primary" onAction={async () => { await api(`/opportunities/${d.opportunity.id}/proposals`, { method: "POST", json: { quote_id: latest.id, language: lang } }); reload(); }}>Create proposal version</ActionButton>
+            <ActionButton tone="primary" onAction={async () => { await api(`/opportunities/${d.opportunity.id}/proposals`, { method: "POST", json: { quote_id: latest.id, language: "en" } }); reload(); }}>Create proposal version</ActionButton>
           </div>
         )}
       </Card>

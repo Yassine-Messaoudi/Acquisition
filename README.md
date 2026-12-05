@@ -37,11 +37,15 @@ Then follow the main workflow in the browser:
 2. **Prospects** → open a garage → set research inputs, add and verify an observation on **Evidence**, record the website status on **Website**, recalculate the qualification.
 3. On the contact, **Record permission basis** (e.g. relevant B2B rule for FR) → the contact becomes eligible.
 4. **Commercial** → select scope from the price book → "Calculate and save quote" (the pilot site gives 975.00 EUR from the floor formula).
-5. **Messages** → create a draft, fill the facts in your own words, preview, **Send**. The worker submits it to Mailpit; check http://localhost:8025.
+5. **Emails** → create a draft, fill the facts in your own words, preview, **Send**. The worker submits it to Mailpit; check http://localhost:8025.
 6. In the conversation, open "Development: simulate an inbound reply", ingest a fictional reply, classify it as interested in **Inbox**.
 7. **Proposals** → create a version, print view, mark as sent, record acceptance with evidence → a project is created.
 8. **Projects** → issue the deposit invoice, record a partial payment (gross + fee), verify, allocate; the project stays *planned* until the deposit is met, then becomes *ready*.
 9. Accept the content items (images and logos need a recorded right to use them), activate, log time and expenses, draft and issue the balance invoice, record and allocate the final payment, mark completed. **Reports** shows the realized contribution.
+
+**Shops reached by phone or in person** (most local businesses without a website publish no email): import them with name, address, phone and activity, filter **Prospects** by website status *no link in source*, and on each prospect use **Calls & visits** to record every call, visit or text message. The outcome moves the prospect: an attempt makes it *contacted*, *Interested* makes it *replied* (then quote and proposal as above), *Not interested* closes it as lost, and a follow-up date puts a dated task, with the shop's name, on the Overview. *Asked not to be contacted* is permanent: the prospect is closed, every email to that shop is blocked, and only a contact they start can still be recorded.
+
+The interface and all new messages and proposals are in English. (The API still accepts `language: "fr"` for templates and proposals; nothing in the interface offers it.)
 
 The seeded cases cover the failure paths: opted-out contact, reply pausing a follow-up, uncertain SMTP outcome, internal URL rejected, restricted source, conflicting duplicate, DE/CH/US permission rules, partial deposit.
 
@@ -88,7 +92,7 @@ Browser test (Playwright with the installed Microsoft Edge, no browser download)
 cd apps/web; npm run e2e
 ```
 
-`journey.spec.ts` runs the main demonstration (steps 1–9 above) through the interface on one new fictional garage per run, after `seed-demo`. Two specs are opt-in: the release review sweep (`E2E_REVIEW=1`: every page at 1280 px and 375 px, overflow, unlabelled controls, console errors, keyboard focus, proposal print view, error states; screenshots in `test-results/review/`) and the enabled website check.
+`barbers.spec.ts` runs the phone-and-visit workflow on three new fictional barber shops per run (no website, no email): calls, a visit, a follow-up on the Overview, a quote and an English proposal, and a shop that asks not to be contacted. `journey.spec.ts` runs the main demonstration (steps 1–9 above) through the interface on one new fictional garage per run, after `seed-demo`. Two specs are opt-in: the release review sweep (`E2E_REVIEW=1`: every page at 1280 px and 375 px, overflow, unlabelled controls, console errors, keyboard focus, proposal print view, error states; screenshots in `test-results/review/`) and the enabled website check.
 
 To rehearse a fresh installation beside a running one, use another project name and ports, e.g. `$env:CAW_HTTP_PORT="18080"; $env:CAW_MAIL_UI_PORT="18025"; docker compose -p caw-clean up -d --build` (with `PUBLIC_BASE_URL` matching in that copy's `.env`), then point the tests at it with `E2E_BASE_URL`. Against a local HTTPS rehearsal with Caddy's internal certificate, also set `E2E_IGNORE_HTTPS_ERRORS=1`.
 

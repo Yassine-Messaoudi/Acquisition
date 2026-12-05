@@ -451,9 +451,39 @@ class Opportunity(IdMixin, Base):
     qualification_overrides: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict, server_default=text("'{}'::jsonb"))
     erased_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     erasure_reason: Mapped[str | None] = mapped_column(Text)
+    # Set when the business asked not to be contacted (by phone, in person or otherwise); permanent.
+    do_not_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+
+
+CONTACT_CHANNELS = ("phone", "visit", "sms", "whatsapp", "social", "other")
+CONTACT_OUTCOMES = ("no_answer", "left_message", "call_back", "interested", "not_interested", "do_not_contact", "other")
+
+
+class ContactLog(IdMixin, Base):
+    """A conversation or attempt outside the app's email: a call, a visit to the shop, a text message."""
+    __tablename__ = "contact_logs"
+    __table_args__ = (
+        CheckConstraint("channel in ('phone','visit','sms','whatsapp','social','other')", name="contact_log_channel"),
+        CheckConstraint("direction in ('outbound','inbound')", name="contact_log_direction"),
+        CheckConstraint("outcome in ('no_answer','left_message','call_back','interested','not_interested',"
+                        "'do_not_contact','other')", name="contact_log_outcome"),
+        Index("ix_contact_log_opp", "opportunity_id", "happened_at"),
+    )
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    opportunity_id: Mapped[uuid.UUID] = mapped_column(UUIDT, ForeignKey("opportunities.id"))
+    contact_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("contacts.id"))
+    channel: Mapped[str] = mapped_column(String(20))
+    direction: Mapped[str] = mapped_column(String(10), default="outbound")
+    outcome: Mapped[str] = mapped_column(String(20))
+    spoke_with: Mapped[str | None] = mapped_column(String(200))
+    note: Mapped[str | None] = mapped_column(Text)
+    happened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    follow_up_on: Mapped[date | None] = mapped_column(Date)
+    user_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id"))
+    is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class QualificationRun(IdMixin, Base):
@@ -1006,7 +1036,7 @@ class Task(IdMixin, Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("projects.id"), index=True)
     opportunity_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("opportunities.id"), index=True)
     title: Mapped[str] = mapped_column(Text)
-    kind: Mapped[str] = mapped_column(String(30), default="general")  # milestone|reply_needed|mail_review|care|change_request|general
+    kind: Mapped[str] = mapped_column(String(30), default="general")  # milestone|reply_needed|mail_review|follow_up|care|change_request|general
     milestone_order: Mapped[int | None] = mapped_column(Integer)
     status: Mapped[str] = mapped_column(String(20), default="todo")  # todo|doing|done|not_applicable
     status_reason: Mapped[str | None] = mapped_column(Text)

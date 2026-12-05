@@ -141,6 +141,11 @@ def evaluate(
     if is_suppressed(db, contact.workspace_id, sender.id, contact.email_key):
         d.block("SUPPRESSED", "This recipient opted out or was suppressed; no further messages from this sender.")
         return d
+    from .contactlog import location_blocked
+
+    if location_blocked(db, contact.workspace_id, contact.location_id):
+        d.block("DO_NOT_CONTACT", "This business asked not to be contacted; no further messages.")
+        return d
     if not contact.email_key:
         d.block("NO_VALID_EMAIL", "The contact has no valid professional email address. Do not guess one.")
         return d

@@ -42,7 +42,7 @@ export function MailMode({ t, onChange }: { t: Transport | null; onChange: () =>
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const [me, setMe] = useState<Me | null>(null);
   const [mail, setMail] = useState<Transport | null>(null);
 
@@ -64,7 +64,6 @@ export function AppShell({ children }: { children: ReactNode }) {
             </Link>
           ))}
           <div className="spacer" />
-          <button className="link" onClick={() => setLang(lang === "en" ? "fr" : "en")}>{lang === "en" ? "Français" : "English"}</button>
           <button
             className="link"
             onClick={async () => {

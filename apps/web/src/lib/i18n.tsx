@@ -40,8 +40,9 @@ const Ctx = createContext<{ lang: Lang; setLang: (l: Lang) => void; t: (k: strin
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>("en");
   useEffect(() => {
-    const saved = localStorage.getItem("caw_lang");
-    if (saved === "fr" || saved === "en") setLangState(saved);
+    // English only for now: ignore a French choice saved by an earlier version.
+    localStorage.removeItem("caw_lang");
+    document.documentElement.lang = "en";
   }, []);
   const setLang = (l: Lang) => {
     localStorage.setItem("caw_lang", l);

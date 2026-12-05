@@ -113,6 +113,14 @@ Last updated: 2026-12-04.
 - Migrations `0002` (schema) and `0003` (database immutability for scenarios, proposal content and quote calculations).
 - Playwright test of the Phase 2 commercial path with the installed Edge.
 
+## Calls & visits, English only (2026-12-05)
+
+For the owner's own first use: local shops (barbers and similar) with no website, mostly without a published email, reached by phone or in person.
+- **Contact log** (`contactlog.py`, migration `0007`, prospect tab *Calls & visits*): channel (phone, visit, text, WhatsApp, social, other), who started it, outcome, person spoken to, note, follow-up date. Outcomes move the pipeline (attempt → contacted, interested → replied, not interested → lost with the reason); follow-ups become dated tasks shown on the Overview with the shop's name and an overdue mark. *Asked not to be contacted* is permanent: lost, open follow-ups not applicable, email suppressed, email eligibility blocks any address of that shop (`DO_NOT_CONTACT`), and only inbound contacts can be logged. Included in exports; erasure clears notes.
+- **English only**: the French switch is removed; drafts, follow-ups, replies and proposals are created in English with no language selector; API defaults are English. The messaging tab is now *Emails*.
+- Fix: the Overview task list showed "not applicable" tasks; it now shows only open ones.
+- Verified: pytest 141 passed (4 new in `test_contactlog.py`), `tsc` clean, `npm run e2e` 6 passed / 2 opt-in skipped (new `barbers.spec.ts`). The rebuilt dev stack migrated to `0007`.
+
 ## Deployment prepared (2026-12-04, not deployed)
 
 - `docker-compose.prod.yml` (production override: required secrets, no mail sink or fixture, migrate before start, ports 80/443), `infra/Caddyfile.prod` (automatic HTTPS, HSTS, CSP, 10 MB body limit), `.env.production.example`, `docs/DEPLOYMENT.md` (server to first readiness test, backups, updates, rollback).
@@ -208,8 +216,8 @@ Details: [docs/VERIFICATION.md](docs/VERIFICATION.md).
 - Cohort "niche" uses the location's activity text as recorded (lower-cased); inconsistent spellings make separate cohorts.
 - Scenario models are limited to two (service capacity, transactions × average sale); others need their own validated model.
 - Mapping profiles match on the exact header set; a renamed column needs a new profile.
-- Many secondary UI strings in the new panels are English-only.
-- Some secondary UI strings are English-only; the FR/EN switch covers the navigation and shell.
+- The interface is English only by decision (2026-12-05). The French dictionary and French templates remain in the code but are not offered.
+- Phone and in-person contact is recorded, not regulated: the app applies its email rules (permission, suppression) only to email. Check your local rules for business calls and visits yourself.
 
 ## Next runnable milestone
 

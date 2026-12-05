@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from . import (campaigns, care, commerce, delivery, dnscheck, eligibility, exports, financials, imports, inbox, mailconfig,
+from . import (campaigns, care, commerce, contactlog, delivery, dnscheck, eligibility, exports, financials, imports, inbox, mailconfig,
                mailops, mailparse, mailsync, outreach, qualification, reports, retention, scenarios, sitecheck, url_guard)
 from . import evidence as evidence_rules
 from .auth import CSRF_COOKIE, SESSION_COOKIE, Principal, current_principal, login, logout
@@ -602,6 +602,7 @@ def opps_get(opp_id: str, principal: Principal = P, db: Session = DB):
             "scale_state": opp.scale_state, "scale_note": opp.scale_note,
             "scale_evidence_id": str(opp.scale_evidence_id) if opp.scale_evidence_id else None,
             "erased_at": iso(opp.erased_at), "erasure_reason": opp.erasure_reason,
+            "do_not_contact_at": iso(opp.do_not_contact_at),
             "qualification_overrides": opp.qualification_overrides or {},
             "version": opp.version, "is_fixture": opp.is_fixture,
         },
@@ -619,6 +620,7 @@ def opps_get(opp_id: str, principal: Principal = P, db: Session = DB):
             select(sitecheck.WebsiteCheck).where(sitecheck.WebsiteCheck.location_id == loc.id)
             .order_by(sitecheck.WebsiteCheck.created_at.desc()).limit(5)).all()],
         "website_checks_enabled": sitecheck.enabled(),
+        "contact_logs": contactlog.list_for(db, opp),
         "other_locations": [{"id": str(l.id), "trading_name": l.trading_name, "locality": l.locality}
                             for l in all_locs.values() if l.id != loc.id],
         "contacts": [contact_out(db, c, sender.id) for c in contacts],
@@ -1114,10 +1116,29 @@ def quotes_create(opp_id: str, body: QuoteIn, principal: Principal = P, db: Sess
 class DraftIn(BaseModel):
     contact_id: str
     template_key: str
-    language: str = "fr"
+    language: str = "en"
     fields: dict[str, str] = {}
     thread_id: str | None = None
     follow_up_delay_days: int | None = None
+
+
+class ContactLogIn(BaseModel):
+    channel: str
+    outcome: str
+    direction: str = "outbound"
+    contact_id: str | None = None
+    spoke_with: str | None = None
+    note: str | None = None
+    happened_at: datetime | None = None
+    follow_up_on: date | None = None
+
+
+@router.post("/opportunities/{opp_id}/contact-logs", status_code=201)
+def contact_logs_create(opp_id: str, body: ContactLogIn, principal: Principal = P, db: Session = DB):
+    opp = get_owned(db, Opportunity, opp_id, principal, "Prospect")
+    log = contactlog.record(db, principal.workspace_id, principal.user_id, opp, body.model_dump())
+    db.commit()
+    return contactlog.log_out(log)
 
 
 @router.post("/opportunities/{opp_id}/drafts")
@@ -1348,7 +1369,7 @@ def suppressions_create(body: SuppressIn, principal: Principal = P, db: Session 
 # =========================================================================== proposals
 class ProposalIn(BaseModel):
     quote_id: str
-    language: str = "fr"
+    language: str = "en"
     valid_days: int = 30
     terms: dict[str, Any] | None = None
 
@@ -1537,9 +1558,14 @@ def tasks_patch(task_id: str, body: TaskPatch, principal: Principal = P, db: Ses
 
 @router.get("/tasks")
 def tasks_list(principal: Principal = P, db: Session = DB):
-    rows = db.scalars(select(Task).where(Task.workspace_id == principal.workspace_id, Task.status != "done", Task.kind != "milestone")
+    rows = db.scalars(select(Task).where(Task.workspace_id == principal.workspace_id, Task.status.in_(("todo", "doing")),
+                                         Task.kind != "milestone")
                       .order_by(Task.due_on.nulls_last(), Task.created_at.desc()).limit(100)).all()
+    opp_ids = {t.opportunity_id for t in rows if t.opportunity_id}
+    names = dict(db.execute(select(Opportunity.id, Location.trading_name).join(Location, Location.id == Opportunity.location_id)
+                            .where(Opportunity.id.in_(opp_ids))).all()) if opp_ids else {}
     return [{"id": str(t.id), "title": t.title, "kind": t.kind, "status": t.status, "due_on": iso(t.due_on),
+             "business": names.get(t.opportunity_id),
              "opportunity_id": str(t.opportunity_id) if t.opportunity_id else None,
              "project_id": str(t.project_id) if t.project_id else None, "created_at": iso(t.created_at)} for t in rows]
 

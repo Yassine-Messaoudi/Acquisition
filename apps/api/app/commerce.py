@@ -231,7 +231,7 @@ def create_proposal(db: Session, ws, actor, opp: Opportunity, quote_id: uuid.UUI
         raise NotFound("Quote")
     if q.status == "superseded":
         raise DomainError("quote_superseded", "This quote version was superseded; use the latest.", 409)
-    lang = payload.get("language") if payload.get("language") in ("fr", "en") else "fr"
+    lang = payload.get("language") if payload.get("language") in ("fr", "en") else "en"
     sender = db.scalar(select(SenderBusiness).where(SenderBusiness.workspace_id == ws))
     company = db.get(Company, opp.company_id)
     loc = db.get(Location, opp.location_id)

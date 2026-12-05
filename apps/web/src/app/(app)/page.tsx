@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Badge, Card, Dt, Empty, ErrorBox, Loading, Money, PageHeader, useLoad } from "@/components/ui";
 
-const TASK_KIND: Record<string, string> = { reply_needed: "reply", mail_review: "mail review", change_request: "change request" };
+const TASK_KIND: Record<string, string> = { reply_needed: "reply", mail_review: "mail review", change_request: "change request", follow_up: "follow-up" };
 
 export default function Overview() {
   const { t } = useI18n();
@@ -13,6 +13,7 @@ export default function Overview() {
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const d = data as any;
   const collected = Object.entries(d.collected_by_currency || {});
+  const today = new Date().toLocaleDateString("en-CA");
   return (
     <>
       <PageHeader title={t("overview.title")} sub="Actual values are separated from estimates. Amounts are never summed across currencies." />
@@ -48,9 +49,9 @@ export default function Overview() {
               <tbody>
                 {d.tasks.map((x: any) => (
                   <tr key={x.id}>
-                    <td>{x.opportunity_id ? <Link href={`/prospects/${x.opportunity_id}`}>{x.title}</Link> : x.project_id ? <Link href={`/projects/${x.project_id}`}>{x.title}</Link> : x.title}</td>
-                    <td><Badge>{TASK_KIND[x.kind] || x.kind.replaceAll("_", " ")}</Badge></td>
-                    <td className="muted"><Dt value={x.created_at} /></td>
+                    <td>{x.business && <strong>{x.business}: </strong>}{x.opportunity_id ? <Link href={`/prospects/${x.opportunity_id}`}>{x.title}</Link> : x.project_id ? <Link href={`/projects/${x.project_id}`}>{x.title}</Link> : x.title}</td>
+                    <td className="muted small" style={{ width: "9.5em" }}><Badge>{TASK_KIND[x.kind] || x.kind.replaceAll("_", " ")}</Badge>
+                      <div>{!x.due_on ? <Dt value={x.created_at} /> : x.due_on < today ? <Badge tone="warn">overdue {x.due_on}</Badge> : x.due_on === today ? <Badge tone="info">due today</Badge> : `due ${x.due_on}`}</div></td>
                   </tr>
                 ))}
               </tbody>
