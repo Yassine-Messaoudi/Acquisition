@@ -96,8 +96,9 @@ test("barber shops without websites: calls, visits, follow-ups, quote and propos
   await open(page, shops[1]);
   await record(page, { outcome: "Left a message", followUp: iso(1), note: "Call after 2pm" });
   await page.goto("/");
-  await expect(card(page, /Follow-ups and tasks/).locator("li", { hasText: shops[1] })).toContainText("Call again: Call after 2pm");
-  await card(page, /Follow-ups and tasks/).screenshot({ path: "test-results/barbers-overview-tasks.png" });
+  const tasks = page.locator(".ov-sec", { has: page.getByRole("heading", { name: /Follow-ups and tasks/ }) });
+  await expect(tasks.locator("li", { hasText: shops[1] })).toContainText("Call again: Call after 2pm");
+  await tasks.screenshot({ path: "test-results/barbers-overview-tasks.png" });
 
   // 5. Shop 3: asked not to be contacted -> permanent; further outbound contact is refused.
   await open(page, shops[2]);

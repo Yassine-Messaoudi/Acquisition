@@ -36,6 +36,8 @@ const P: Record<string, string> = {
   sort: "M8 4v16M4 8l4-4 4 4M16 20V4M12 16l4 4 4-4",
   expand: "M4 14v6h6M20 10V4h-6M4 20l7-7M20 4l-7 7",
   collapse: "M10 4v6H4M14 20v-6h6M4 10l6-6M20 14l-6 6",
+  sliders: "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4M4 12h14",
+  arrowUpRight: "M7 17 17 7M8 7h9v9",
   target: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8M12 12h.01",
   command: "M9 6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3z",
   arrowRight: "M5 12h14M13 6l6 6-6 6",

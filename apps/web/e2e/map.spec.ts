@@ -42,14 +42,16 @@ test("map: country hint, picking a city searches by itself, colours, details", a
   });
   await page.getByRole("link", { name: "Map", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Map", level: 1 })).toBeVisible();
-  await expect(page.locator(".leaflet-container")).toBeVisible();
-  await expect(page.getByLabel("Country")).toHaveValue("CH");
-  await expect(page.getByRole("button", { name: "Search this area" })).toBeDisabled(); // a whole country is too large
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  await expect(page.getByLabel("Country", { exact: true })).toHaveValue("CH");
+  await expect(page.getByRole("button", { name: "Discover", exact: true })).toBeDisabled(); // a whole country is too large, and no place is typed
   await expect(page.getByText("Nothing searched yet.")).toBeVisible();
 
-  await page.getByRole("complementary", { name: "Map panel" }).getByRole("button", { name: "Zürich", exact: true }).click(); // searches once the map arrives
+  await page.getByLabel("City, town or postcode").click(); // the places popover lists the main cities
+  await page.getByRole("dialog", { name: "Places" }).getByRole("button", { name: "Zürich", exact: true }).click(); // searches once the map arrives
   await expect(page.getByText("3 hairdressers & barbers found")).toBeVisible({ timeout: 15_000 });
   expect(searches).toBe(1);
+  await page.getByRole("region", { name: "Results" }).getByRole("button", { name: "Show table" }).click();
   await expect(page.locator(".mp-results tr").first()).toContainText("Fictional Red Cuts"); // red first
   await expect(page.locator(".mp-results tr")).toHaveCount(3);
 
@@ -61,23 +63,28 @@ test("map: country hint, picking a city searches by itself, colours, details", a
 
   await details.getByRole("button", { name: "Add to my list" }).click();
   await expect(page.getByRole("button", { name: "Add 1 as prospects" })).toBeVisible();
+  await page.getByRole("button", { name: "Filters" }).click();
   await page.getByLabel("Website listed", { exact: true }).uncheck();
   await expect(page.locator(".mp-results tr", { hasText: "Fictional Green Barber" })).toHaveCount(0);
   await expect(page.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
-  await page.getByLabel("Country").selectOption("MA");
-  await expect(page.getByRole("button", { name: "Casablanca" })).toBeVisible();
-  await expect(page.getByPlaceholder("City, town or postcode in Morocco")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Country", { exact: true }).selectOption("MA");
+  await expect(page.getByPlaceholder("City or postcode in Morocco")).toBeVisible();
+  await page.getByLabel("City, town or postcode").click();
+  await expect(page.getByRole("dialog", { name: "Places" }).getByRole("button", { name: "Casablanca" })).toBeVisible();
 });
 
 test("map: live OpenStreetMap search in Zürich, add one shop with no website listed", async ({ page }) => {
   test.skip(!process.env.E2E_MAP_LIVE, "set E2E_MAP_LIVE=1 to query OpenStreetMap's public service");
   await login(page);
   await page.goto("/map");
-  await page.getByRole("complementary", { name: "Map panel" }).getByRole("button", { name: "Zürich", exact: true }).click();
+  await page.getByLabel("City, town or postcode").click();
+  await page.getByRole("dialog", { name: "Places" }).getByRole("button", { name: "Zürich", exact: true }).click();
   await expect(page.getByText(/hairdressers & barbers found/i)).toBeVisible({ timeout: 150_000 });
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.screenshot({ path: "test-results/map-zurich.png" });
-  const red = page.locator(".mp-results tr", { has: page.locator('input[type="checkbox"]') }).filter({ has: page.locator('.dot[style*="217, 45, 32"], .dot[style*="d92d20"]') }).first();
+  await page.getByRole("region", { name: "Results" }).getByRole("button", { name: "Show table" }).click();
+  const red = page.locator(".mp-results tr", { has: page.locator('input[type="checkbox"]') }).filter({ has: page.locator('.dot[style*="224, 54, 44"], .dot[style*="e0362c"]') }).first();
   await expect(red).toBeVisible();
   const name = (await red.locator("strong").innerText()).trim();
   await red.getByRole("button").click();

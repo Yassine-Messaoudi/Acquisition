@@ -1,6 +1,6 @@
 # Implementation progress
 
-Last updated: 2026-12-04.
+Last updated: 2026-12-06.
 
 ## Current phase
 
@@ -137,6 +137,20 @@ Frontend only: no API, model, rule or security change.
 - **Overview**: key figures, the acquisition pipeline from `/reports/funnel` (operational counts, percentages of prospects recorded), follow-ups and tasks, proposals, money due, mail needing attention, delivery deadlines.
 - Verified: pytest 148 passed, `tsc` clean, production build in Docker; every page checked at 1440 px for its heading, overflow and errors; map layout checked for overlapping panels at 1920×1080, 1440×900, 1280×800, 1024×768, 768×1024 and 390×844; discovery, selection, save and filter flows exercised in the browser with fictional search replies (no OpenStreetMap or database writes); one real Zürich search (425 results). **Not run**: `npm run e2e` (fails at sign-in: `OWNER_PASSWORD` in `.env` does not match the account); its map checks were replayed by hand in the signed-in browser. Most visual checks were made with the browser pane in the background, so motion smoothness and frame rate were not measured.
 - Not done: self-hosted Geist/Inter font files (the stack falls back to Segoe UI Variable on Windows), opportunity scores inside the map inspector (the map endpoints do not return them).
+
+## Clientward redesign: light-first, map-centred (2026-12-06)
+
+Frontend only: no API, model, rule, security or mail change. Three structurally different concepts were drawn first (editorial rail, floating command bar with contextual inspector, split workspace) and compared at 1440 px; the command-bar concept was built.
+- **Direction**: light-first architectural palette (ivory `#F5F4EF`, white surfaces, charcoal `#17191D`, one blue accent `#155DFC`, muted `#68707C`, hairline `#E3E4E0`) with a designed dark theme. Light is now the default; dark is kept per browser. Typography: Geist Sans and Geist Mono from the `geist` npm package (served by Next.js with the app, no request to a font CDN).
+- **Shell**: 68 px charcoal navigation rail (expands to 232 px and remembers it), tooltips when collapsed, sliding active marker, grouped sections; the top bar is hidden on the map page (shown on phones); off-canvas rail on phones.
+- **Map engine**: Leaflet replaced by **MapLibre GL JS 5** with **OpenFreeMap** vector tiles (Positron style). Reason: a properly styled light and dark map without CSS inversion or filters, sharp at any zoom, GPU clustering. OpenFreeMap needs no key or account, has no usage limits or fees and allows commercial use; it has **no SLA and may stop at any time** (it can be self-hosted, or another vector style URL can be set in `mapview.tsx`). Attribution shown on the map: OpenFreeMap, © OpenMapTiles, © OpenStreetMap contributors (compact on narrow screens). Both themes recolour the style's layers (`setPaintProperty`), no image filter.
+- **Map layout**: one floating command bar (place, country, business type, Filters, Discover); places and filters open as popovers; an inspector appears only when a business is selected (identity, digital presence with the "lead, not proof" note, contact, opportunity record from `/opportunities/{id}` for saved prospects: points, coverage, next action, stage, evidence/contact counts; source; actions); a results dock with collapsed, medium and expanded states, synchronised with the markers. The status chips step below the bar when the map is too narrow for both.
+- **Motion**: discovery (camera move, outline of the searched area while the server answers, markers growing in once, counted totals), marker selection (one halo), saving (a ring settles only after the server confirms). Nothing animates continuously; counts and timings are real; `prefers-reduced-motion` removes the movement.
+- **Overview**: editorial briefing (one sentence from real counts, five figures, tasks beside the pipeline, then proposals, money, mail and deadlines in ruled columns). **Prospects**: one "ledger" surface (filter toolbar, table with the map's colour dots for website status and a points meter, range footer); other list tables share its row style. **Reports**: funnel drawn as proportional bars (counts, not rates).
+- **Robustness**: an unexpected `/opportunities/{id}` reply no longer breaks the map page; app pages have an error boundary with Try again / Reload.
+- Dependencies: added `maplibre-gl` 5 (BSD-3-Clause) and `geist` (SIL OFL 1.1); removed `leaflet` and `@types/leaflet`.
+- Verified: pytest 148 passed; `tsc` clean; production build (`next build` in the Docker image) compiled; all 15 pages checked at 1920, 1440, 1280, 1024, 768 and 390 px for a heading, no sideways page overflow and no error box (wide tables scroll inside their card on phones); map flows exercised in the browser with fictional search replies faked in the page (no OpenStreetMap request, no database write): city pick, discovery, clusters, real-click selection, inspector, add as prospect, dock states, filters, dark theme, phone bottom sheet. **Not run**: `npm run e2e` (sign-in uses `OWNER_PASSWORD` from `.env`, which does not match the account; at the end of this session Docker Desktop had also stopped, so the stack was down). The e2e specs were updated for the new map and Overview structure but have not passed a run.
+- Not measured: animation frame rate (most checks ran with the browser pane in the background).
 
 ## Calls & visits, English only (2026-12-05)
 

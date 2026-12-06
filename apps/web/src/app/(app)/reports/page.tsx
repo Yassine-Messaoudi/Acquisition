@@ -17,7 +17,13 @@ export default function Reports() {
           {funnel.loading ? <Loading /> : funnel.error ? <ErrorBox error={funnel.error} /> : (
             <>
               {f.small_sample && <div className="notice" style={{ marginBottom: 8 }}>Small sample ({f.denominator} prospects): do not read rates from these counts.</div>}
-              <table><tbody>{f.steps.map((s: any) => <tr key={s.label}><td>{s.label}</td><td className="num">{s.count}</td></tr>)}</tbody></table>
+              {/* Bars scale to the largest step: they compare counts, they are not conversion rates. */}
+              <div className="ov-pipe funnel-bars">{f.steps.map((s: any) => {
+                const max = Math.max(1, ...f.steps.map((x: any) => x.count));
+                return (<div className="pr" key={s.label}>
+                  <span className="lab"><span className="bar" aria-hidden="true" style={{ width: `${Math.max(s.count ? 2 : 0, (s.count / max) * 100)}%` }} />{s.label}</span>
+                  <span className="n">{s.count}</span></div>);
+              })}</div>
               <p className="muted">{f.note}</p>
             </>
           )}

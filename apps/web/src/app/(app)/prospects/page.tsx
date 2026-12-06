@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { api } from "@/lib/api";
 import { ActionButton, Card, Empty, ErrorBox, Field, Fixture, Loading, PageHeader, StateBadge, useLoad } from "@/components/ui";
+import { Icon } from "@/components/icons";
 
 const WEBSITE = ["", "not_searched", "no_link_in_source", "search_found_none", "social_or_booking_only", "independent_site_found",
   "owner_confirmed_none", "verified_problem"];
@@ -15,56 +16,73 @@ export default function Prospects() {
   const qs = new URLSearchParams(Object.entries({ ...f, page: String(page) }).filter(([, v]) => v) as [string, string][]).toString();
   const { data, error, loading, reload } = useLoad(() => api(`/opportunities?${qs}`), [qs]);
   const d = data as any;
+  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => { setPage(1); setF({ ...f, [k]: e.target.value }); };
+  const active = Object.entries(f).filter(([k, v]) => k !== "q" && v).length;
+  const first = d ? (page - 1) * d.page_size + 1 : 0;
   return (
     <>
       <PageHeader title="Prospects" sub="Internal prioritization points are a workflow aid, not a probability of purchase."
-        actions={<button className="btn" onClick={() => setShowNew((v) => !v)}>Add a business manually</button>} />
+        actions={<>
+          <button className="btn" onClick={() => setShowNew((v) => !v)}>{showNew ? "Close the form" : "Add a business manually"}</button>
+          <Link className="btn primary" href="/map"><Icon name="target" size={15} />Discover on the map</Link>
+        </>} />
       {showNew && <NewProspect onDone={() => { setShowNew(false); reload(); }} />}
-      <Card>
-        <div className="form cols">
-          <Field label="Search"><input value={f.q} placeholder="Name or town" onChange={(e) => { setPage(1); setF({ ...f, q: e.target.value }); }} /></Field>
-          <Field label="Country"><select value={f.country} onChange={(e) => { setPage(1); setF({ ...f, country: e.target.value }); }}>
-            {["", "FR", "CH", "DE", "US"].map((c) => <option key={c} value={c}>{c || "All"}</option>)}</select></Field>
-          <Field label="Sales stage"><select value={f.stage} onChange={(e) => { setPage(1); setF({ ...f, stage: e.target.value }); }}>
-            {STAGES.map((c) => <option key={c} value={c}>{c || "All"}</option>)}</select></Field>
-          <Field label="Website status"><select value={f.website_status} onChange={(e) => { setPage(1); setF({ ...f, website_status: e.target.value }); }}>
-            {WEBSITE.map((c) => <option key={c} value={c}>{c ? c.replaceAll("_", " ") : "All"}</option>)}</select></Field>
-          <Field label="Research"><select value={f.research_state} onChange={(e) => { setPage(1); setF({ ...f, research_state: e.target.value }); }}>
-            {["", "unreviewed", "researching", "sufficient", "needs_update", "archived"].map((c) => <option key={c} value={c}>{c || "All"}</option>)}</select></Field>
+      <section className="ledger" aria-label="Prospect list">
+        <div className="ledger-tools" role="search">
+          <label className="lt-search"><Icon name="search" size={15} /><span className="sr-only">Search</span>
+            <input aria-label="Search" value={f.q} placeholder="Search a name or town" onChange={set("q")} /></label>
+          <label className="lt-sel"><span>Country</span><select value={f.country} onChange={set("country")}>
+            {["", "FR", "CH", "DE", "US"].map((c) => <option key={c} value={c}>{c || "All"}</option>)}</select></label>
+          <label className="lt-sel"><span>Sales stage</span><select value={f.stage} onChange={set("stage")}>
+            {STAGES.map((c) => <option key={c} value={c}>{c ? words(c) : "All"}</option>)}</select></label>
+          <label className="lt-sel"><span>Website status</span><select value={f.website_status} onChange={set("website_status")}>
+            {WEBSITE.map((c) => <option key={c} value={c}>{c ? words(c) : "All"}</option>)}</select></label>
+          <label className="lt-sel"><span>Research</span><select value={f.research_state} onChange={set("research_state")}>
+            {["", "unreviewed", "researching", "sufficient", "needs_update", "archived"].map((c) => <option key={c} value={c}>{c ? words(c) : "All"}</option>)}</select></label>
+          {active > 0 && <button className="link-btn" onClick={() => { setPage(1); setF({ q: f.q, country: "", stage: "", website_status: "", research_state: "" }); }}>Clear {active} filter{active > 1 ? "s" : ""}</button>}
         </div>
-      </Card>
-      <Card>
-        {loading && !d ? <Loading /> : error ? <ErrorBox error={error} onRetry={reload} /> : d.items.length === 0 ? (
-          <Empty>No prospects match. Discovery needs a permitted source: <Link href="/imports">import a CSV</Link> or add one manually.</Empty>
+        {loading && !d ? <div className="ledger-pad"><Loading /></div> : error ? <div className="ledger-pad"><ErrorBox error={error} onRetry={reload} /></div> : d.items.length === 0 ? (
+          <div className="ledger-pad"><Empty>No prospects match. Discover businesses on the <Link href="/map">map</Link>, <Link href="/imports">import a CSV</Link> or add one manually.</Empty></div>
         ) : (
           <>
-            <div className="table-wrap"><table>
+            <div className="table-wrap"><table className="ledger-table">
               <thead><tr><th>Business</th><th>Place</th><th>Website</th><th>Research</th><th>Stage</th><th className="num">Points</th><th>Next action</th></tr></thead>
               <tbody>
                 {d.items.map((o: any) => (
                   <tr key={o.id}>
-                    <td><Link href={`/prospects/${o.id}`}>{o.trading_name}</Link> <Fixture on={o.is_fixture} /><div className="muted">{o.legal_name}</div></td>
-                    <td>{o.locality || "—"} {o.country}</td>
-                    <td>{o.website_status.replaceAll("_", " ")}</td>
+                    <td className="lg-name"><Link href={`/prospects/${o.id}`}>{o.trading_name}</Link> <Fixture on={o.is_fixture} />
+                      {o.legal_name && o.legal_name !== o.trading_name && <div className="muted">{o.legal_name}</div>}</td>
+                    <td className="nowrap">{o.locality || "—"} <span className="muted">{o.country}</span></td>
+                    <td><span className="web-status"><i className={`dot ${WEB_TONE[o.website_status] || "unknown"}`} aria-hidden="true" />{words(o.website_status)}</span></td>
                     <td><StateBadge state={o.research_state} /></td>
                     <td><StateBadge state={o.sales_stage} /></td>
-                    <td className="num">{o.points === null ? <span className="muted">not scored</span> : `${o.points}/100`}</td>
-                    <td>{o.next_action || "—"}</td>
+                    <td className="num">{o.points === null ? <span className="muted">not scored</span>
+                      : <span className="pts"><span className="pts-bar" aria-hidden="true"><i style={{ width: `${Math.max(0, Math.min(100, o.points))}%` }} /></span><span className="tnum">{o.points}<span className="muted">/100</span></span></span>}</td>
+                    <td className="lg-next">{o.next_action || <span className="muted">—</span>}</td>
                   </tr>
                 ))}
               </tbody>
             </table></div>
-            <div className="row" style={{ marginTop: 8 }}>
-              <span className="muted">{d.total} total</span>
-              <button className="btn small" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
-              <button className="btn small" disabled={page * d.page_size >= d.total} onClick={() => setPage(page + 1)}>Next</button>
-            </div>
+            <footer className="ledger-foot">
+              <span className="muted tnum">{first}–{first + d.items.length - 1} of {d.total}</span>
+              <span className="row">
+                <button className="btn small" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
+                <button className="btn small" disabled={page * d.page_size >= d.total} onClick={() => setPage(page + 1)}>Next</button>
+              </span>
+            </footer>
           </>
         )}
-      </Card>
+      </section>
     </>
   );
 }
+
+const words = (s: string) => { const w = s.replaceAll("_", " "); return w.charAt(0).toUpperCase() + w.slice(1); };
+// The same colour language as the map: red = no website found, amber = social or booking page only, green = a site exists.
+const WEB_TONE: Record<string, string> = {
+  no_link_in_source: "none", search_found_none: "none", owner_confirmed_none: "none", verified_problem: "none",
+  social_or_booking_only: "social", independent_site_found: "listed", not_searched: "unknown",
+};
 
 function NewProspect({ onDone }: { onDone: () => void }) {
   const sources = useLoad(() => api<any[]>("/sources"));

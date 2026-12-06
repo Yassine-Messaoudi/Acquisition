@@ -10,9 +10,9 @@ import { BrandMark, Icon } from "@/components/icons";
 import { Skeleton, useIndicator } from "@/motion";
 
 type Me = { email: string; display_name: string; app_env: string };
-type Transport = { mode: string; paused: boolean; ready: boolean; problems: string[]; label: string };
 
-const ShellCtx = createContext<{ refreshMail: () => void }>({ refreshMail: () => {} });
+export type Transport = { mode: string; paused: boolean; ready: boolean; problems: string[]; label: string };
+const ShellCtx = createContext<{ refreshMail: () => void; mail: Transport | null; env: string }>({ refreshMail: () => {}, mail: null, env: "" });
 export const useShell = () => useContext(ShellCtx);
 
 type NavItem = { href: string; key: string; icon: string };
@@ -130,7 +130,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   const [me, setMe] = useState<Me | null>(null);
   const [mail, setMail] = useState<Transport | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
+  const [railOpen, setRailOpen] = useState(false);
   const [navOpen, setNavOpen] = useState(false);
   const [palette, setPalette] = useState(false);
   const [tip, setTip] = useState<{ label: string; x: number; y: number } | null>(null);
@@ -140,7 +140,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   useEffect(() => {
     api<Me>("/auth/me").then(setMe).catch(() => {});
     refreshMail();
-    setCollapsed(document.documentElement.dataset.sidebar === "collapsed");
+    setRailOpen(document.documentElement.dataset.rail === "open");
   }, []);
   useEffect(() => { setNavOpen(false); setTip(null); }, [path]);
   useEffect(() => {
@@ -151,86 +151,91 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const setCollapse = (c: boolean) => {
-    setCollapsed(c); setTip(null);
-    document.documentElement.dataset.sidebar = c ? "collapsed" : "";
-    try { localStorage.setItem("caw_sidebar", c ? "collapsed" : "expanded"); } catch { /* private mode */ }
+  const setRail = (open: boolean) => {
+    setRailOpen(open); setTip(null);
+    document.documentElement.dataset.rail = open ? "open" : "";
+    try { localStorage.setItem("cw_rail", open ? "open" : "closed"); } catch { /* private mode */ }
   };
 
   const section = SECTION_OF["/" + path.split("/")[1]] || path;
   const current = NAV.flatMap((g) => g.items.map((i) => ({ ...i, group: g.group }))).find((i) => isActive(i.href, section));
-  const { box: navBox, rect: ind } = useIndicator<HTMLDivElement>(".nav-item.active", [section, collapsed, !!me]);
+  const { box: navBox, rect: ind } = useIndicator<HTMLDivElement>(".nav-item.active", [section, railOpen, !!me]);
 
   const commands: Command[] = useMemo(() => [
     ...NAV.flatMap((g) => g.items.map((i) => ({ id: i.href, label: t(i.key), group: `Go to · ${g.group}`, icon: i.icon, run: () => router.push(i.href) }))),
-    { id: "find-map", label: "Find businesses on the map", group: "Actions", icon: "target", run: () => router.push("/map") },
+    { id: "find-map", label: "Discover businesses on the map", group: "Actions", icon: "target", run: () => router.push("/map") },
     { id: "add-manual", label: "Add a business manually", group: "Actions", icon: "plus", run: () => router.push("/prospects") },
     { id: "import-csv", label: "Import a CSV file", group: "Actions", icon: "imports", run: () => router.push("/imports") },
     { id: "theme", label: theme === "dark" ? "Switch to light theme" : "Switch to dark theme", group: "Workspace", icon: theme === "dark" ? "sun" : "moon", run: toggleTheme },
-    { id: "sidebar", label: collapsed ? "Expand the sidebar" : "Collapse the sidebar", group: "Workspace", icon: "panel", run: () => setCollapse(!collapsed) },
-  ], [t, router, theme, collapsed]); // eslint-disable-line react-hooks/exhaustive-deps
+    { id: "rail", label: railOpen ? "Collapse the navigation" : "Expand the navigation", group: "Workspace", icon: "panel", run: () => setRail(!railOpen) },
+  ], [t, router, theme, railOpen]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!me) return <main style={{ padding: 32, maxWidth: 720 }}><Skeleton rows={5} blocks={1} /></main>;
-  const showTip = (label: string) => (e: React.MouseEvent<HTMLElement>) => {
-    if (!collapsed) return;
+  if (!me) return <main style={{ padding: 40, maxWidth: 720 }}><Skeleton rows={5} blocks={1} /></main>;
+  // Labels show as tooltips while the rail is narrow (on a phone the drawer always shows them).
+  const showTip = (label: string) => (e: React.SyntheticEvent<HTMLElement>) => {
+    if (railOpen || window.matchMedia("(max-width: 860px)").matches) return;
     const r = e.currentTarget.getBoundingClientRect();
-    setTip({ label, x: r.right + 10, y: r.top + r.height / 2 - 13 });
+    setTip({ label, x: r.right + 12, y: r.top + r.height / 2 - 15 });
   };
+  const tipProps = (label: string) => ({ onMouseEnter: showTip(label), onMouseLeave: () => setTip(null), onFocus: showTip(label), onBlur: () => setTip(null) });
   const isMap = path === "/map";
 
   return (
-    <ShellCtx.Provider value={{ refreshMail }}>
-      <div className={`shell${collapsed ? " collapsed" : ""}${navOpen ? " nav-open" : ""}`} onClick={(e) => { if (navOpen && e.target === e.currentTarget) setNavOpen(false); }}>
-        <nav className="sidebar" aria-label="Main">
-          <div className="sb-head">
-            <Link href="/" className="brand" aria-label="Clientward, overview">
-              <span className="brand-mark"><BrandMark size={26} /></span>
-              <span className="brand-text"><strong>Clientward</strong></span>
+    <ShellCtx.Provider value={{ refreshMail, mail, env: me.app_env }}>
+      <div className={`shell${railOpen ? " rail-open" : ""}${navOpen ? " nav-open" : ""}`} onClick={(e) => { if (navOpen && e.target === e.currentTarget) setNavOpen(false); }}>
+        <nav className="rail" aria-label="Main">
+          <div className="rail-head">
+            <Link href="/" className="brand" aria-label="Clientward, overview" {...tipProps("Clientward · Overview")}>
+              <span className="brand-mark"><BrandMark size={30} id="rail" /></span>
+              <span className="brand-text">Clientward</span>
             </Link>
-            <button className="sb-collapse" onClick={() => setCollapse(!collapsed)} aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
-              aria-expanded={!collapsed} title={collapsed ? "Expand" : "Collapse"}>
-              <Icon name="chevronLeft" size={16} />
-            </button>
           </div>
-          <div className="sb-nav" ref={navBox}>
-            <span className={`nav-indicator${ind ? " on" : ""}`} aria-hidden="true"
-              style={ind ? { transform: `translateY(${ind.y}px)`, height: ind.h } : undefined} />
+          <div className="rail-nav" ref={navBox}>
+            <span className={`nav-indicator${ind ? " on" : ""}`} aria-hidden="true" style={ind ? { transform: `translateY(${ind.y}px)`, height: ind.h } : undefined} />
             {NAV.map((g) => (
-              <div key={g.group} className={`nav-group${g.group === "Settings" ? " settings" : ""}`}>
-                <div className="nav-title">{g.group}</div>
+              <div key={g.group} className="nav-group" role="group" aria-label={g.group}>
+                <div className="nav-title" aria-hidden="true">{g.group}</div>
                 {g.items.map((i) => {
                   const active = isActive(i.href, section);
                   return (
                     <Link key={i.href} href={i.href} className={`nav-item${active ? " active" : ""}`} aria-current={active ? "page" : undefined}
-                      aria-label={collapsed ? t(i.key) : undefined}
-                      onMouseEnter={showTip(t(i.key))} onMouseLeave={() => setTip(null)} onFocus={showTip(t(i.key)) as any} onBlur={() => setTip(null)}>
-                      <Icon name={i.icon} size={17} /><span className="nav-label">{t(i.key)}</span>
+                      aria-label={t(i.key)} {...tipProps(t(i.key))}>
+                      <Icon name={i.icon} size={19} /><span className="nav-label" aria-hidden="true">{t(i.key)}</span>
                     </Link>
                   );
                 })}
               </div>
             ))}
           </div>
-          <div className="sb-foot">
-            <div className="me" onMouseEnter={showTip(`${me.display_name} · ${me.app_env}`)} onMouseLeave={() => setTip(null)}>
+          <div className="rail-foot">
+            <button className="nav-item as-button" onClick={() => setPalette(true)} aria-label="Search or jump to (Ctrl+K)" {...tipProps("Search · Ctrl K")}>
+              <Icon name="search" size={19} /><span className="nav-label" aria-hidden="true">Search</span>
+            </button>
+            <button className="nav-item as-button" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"} {...tipProps(theme === "dark" ? "Light theme" : "Dark theme")}>
+              <Icon name={theme === "dark" ? "sun" : "moon"} size={19} /><span className="nav-label" aria-hidden="true">{theme === "dark" ? "Light theme" : "Dark theme"}</span>
+            </button>
+            <button className="nav-item as-button rail-toggle" onClick={() => setRail(!railOpen)} aria-expanded={railOpen}
+              aria-label={railOpen ? "Collapse the navigation" : "Expand the navigation"} {...tipProps("Expand")}>
+              <Icon name={railOpen ? "collapse" : "expand"} size={19} /><span className="nav-label" aria-hidden="true">Collapse</span>
+            </button>
+            <div className="me" {...tipProps(`${me.display_name} · ${me.app_env}`)} tabIndex={-1}>
               <span className="avatar" aria-hidden="true">{(me.display_name || me.email || "?").slice(0, 1).toUpperCase()}</span>
               <span className="me-text"><strong>{me.display_name}</strong><span>{me.app_env}</span></span>
             </div>
-            <button className="nav-item as-button" onMouseEnter={showTip(t("action.signout"))} onMouseLeave={() => setTip(null)}
-              aria-label={collapsed ? t("action.signout") : undefined}
+            <button className="nav-item as-button" aria-label={t("action.signout")} {...tipProps(t("action.signout"))}
               onClick={async () => {
                 await api("/auth/logout", { method: "POST" });
                 window.location.href = "/login";
               }}>
-              <Icon name="signout" size={17} /><span className="nav-label">{t("action.signout")}</span>
+              <Icon name="signout" size={19} /><span className="nav-label" aria-hidden="true">{t("action.signout")}</span>
             </button>
           </div>
         </nav>
         {tip && <div className="tip-bubble" style={{ left: tip.x, top: tip.y }} role="tooltip">{tip.label}</div>}
 
         <div className="main">
-          <header className="topbar">
-            <button className="icon-btn menu-btn" onClick={() => setNavOpen(true)} aria-label="Open navigation"><Icon name="menu" size={18} /></button>
+          <header className={`topbar${isMap ? " map-only" : ""}`}>
+            <button className="icon-btn menu-btn" onClick={() => setNavOpen(true)} aria-label="Open navigation"><Icon name="menu" size={19} /></button>
             <nav className="crumbs" aria-label="Breadcrumb">
               {current && <><span className="crumb-group">{current.group}</span><span className="sep">/</span><strong>{t(current.key)}</strong></>}
             </nav>
@@ -242,18 +247,20 @@ export function AppShell({ children }: { children: ReactNode }) {
             <button className="cmdk-trigger" onClick={() => setPalette(true)} aria-label="Open the command palette (Ctrl+K)">
               <Icon name="search" size={15} /><span className="grow">Search or jump to…</span><kbd>Ctrl K</kbd>
             </button>
-            <button className="icon-btn" onClick={toggleTheme} aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
-              title={theme === "dark" ? "Light theme" : "Dark theme"}>
-              <Icon name={theme === "dark" ? "sun" : "moon"} size={17} />
-            </button>
-            <span className={`env-pill ${me.app_env}`} title={me.app_env === "production" ? "Production" : "Local development: nothing here is a live service"}>
-              {me.app_env === "production" ? "Production" : <>Local<span className="long">&nbsp;(development)</span></>}
-            </span>
+            <EnvPill env={me.app_env} />
           </header>
           <main key={isMap ? "map" : section} className={isMap ? "page flush" : "page page-enter"}>{children}</main>
         </div>
         <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
       </div>
     </ShellCtx.Provider>
+  );
+}
+
+export function EnvPill({ env }: { env: string }) {
+  return (
+    <span className={`env-pill ${env}`} title={env === "production" ? "Production" : "Local development: nothing here is a live service"}>
+      {env === "production" ? "Production" : "Local"}
+    </span>
   );
 }
