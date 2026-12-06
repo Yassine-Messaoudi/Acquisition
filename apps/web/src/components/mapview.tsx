@@ -143,7 +143,7 @@ export default function MapView({ points, view, clean, searching, searchArea, re
       const mk = L.circleMarker([p.lat, p.lon], {
         renderer: r, radius, fillColor: p.color, fillOpacity: lead || p.mine || p.selected ? 1 : 0.8,
         color: p.selected ? SELECTED : p.mine ? "#111318" : "#ffffff", weight: p.selected ? 3 : p.mine ? 2.5 : lead ? 2 : 1.25,
-        className: `mk${lead || p.mine ? " lead" : ""}${emerging ? " mk-in" : ""}`,
+        className: `mk${lead || p.mine ? " lead" : ""}${p.mine && !p.selected ? " mine" : ""}${emerging ? " mk-in" : ""}`,
       });
       mk.bindTooltip(`<strong>${esc(p.label)}</strong><br><span class="tip-cls"><i style="background:${p.color}"></i>${esc(p.status)}${p.mine ? " · prospect" : ""}</span>`,
         { direction: "top", offset: [0, -8] });

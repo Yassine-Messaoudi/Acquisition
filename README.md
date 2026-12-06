@@ -1,4 +1,6 @@
-# Client Acquisition Workspace
+# Clientward
+
+Clientward (formerly the working name "Client Acquisition Workspace") is a private, local tool to find small businesses without a website and win them as clients.
 
 A private, single-operator workspace for finding small businesses that may need a website, recording what was actually observed, deciding whether and how to contact them, pricing the work, and following the agreement through deposit, delivery, final payment and realized economics.
 

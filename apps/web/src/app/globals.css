@@ -1,5 +1,5 @@
 /* ============================================================================================
-   Client Acquisition Workspace: design system
+   Clientward: design system
    Tokens first (light, then dark), then base, shell, components, pages, map, motion, responsive.
    ============================================================================================ */
 :root {
@@ -21,11 +21,11 @@
   --border-strong: #cdd2da;
   --hairline: rgba(17, 19, 24, .06);
   /* accent */
-  --accent: #315de8;
-  --accent-hover: #244bc9;
+  --accent: #1f5ff2;
+  --accent-hover: #174bd0;
   --accent-weak: #edf1fd;
   --accent-line: #c8d4f8;
-  --accent-ring: rgba(49, 93, 232, .22);
+  --accent-ring: rgba(31, 95, 242, .22);
   --ink: #111318;
   --on-ink: #ffffff;
   /* semantic */
@@ -169,10 +169,13 @@ kbd { font-family: var(--mono); font-size: 11px; line-height: 1; padding: 3px 5p
 .sb-head { display: flex; align-items: center; gap: 8px; height: var(--topbar-h); padding: 0 12px; flex: none; border-bottom: 1px solid var(--hairline); }
 .brand { display: flex; align-items: center; gap: 10px; color: var(--text); min-width: 0; flex: 1; }
 .brand:hover { text-decoration: none; }
-.brand-mark { width: 28px; height: 28px; border-radius: 7px; background: var(--ink); color: var(--on-ink); display: grid; place-items: center; flex: none; }
+.brand-mark { width: 28px; height: 28px; color: #0f1a33; display: grid; place-items: center; flex: none; }
+[data-theme="dark"] .brand-mark, [data-theme="dark"] .login-brand { color: #f1f3f6; }
+.login-brand { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; color: #0f1a33; }
+.login-brand h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
 .brand-mark svg { display: block; }
 .brand-text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; white-space: nowrap; }
-.brand-text strong { font-size: 13px; font-weight: 650; letter-spacing: -.01em; }
+.brand-text strong { font-size: 15.5px; font-weight: 700; letter-spacing: -.02em; }
 .brand-text span { font-size: 11px; color: var(--muted); }
 .sb-collapse { flex: none; width: 26px; height: 26px; border-radius: var(--r-sm); border: 0; background: none; color: var(--faint); cursor: pointer;
   display: grid; place-items: center; transition: background var(--d-hover), color var(--d-hover); }
@@ -455,11 +458,13 @@ p.small { font-size: 12px; }
 /* Thin lines between map tiles at fractional screen scalings (e.g. 125%): overlap tiles by half a pixel there only;
    at whole scalings the enlarged tiles would blur their own edges into visible lines. */
 .frac-dpr .leaflet-tile-container img.leaflet-tile { width: 256.5px !important; height: 256.5px !important; }
-/* Clean: muted colours, roads and names still readable. */
+/* Clean: a soft, almost grey map (a trace of colour keeps water and parks recognisable) so the coloured points carry the
+   information; in the dark theme the same tiles are inverted into a dark map. */
 /* Filtered tile by tile: a filter on the whole pane re-exposes the seams between tiles. */
-.map-clean img.leaflet-tile { filter: saturate(.32) contrast(1.03) brightness(1.02); }
+.map-clean img.leaflet-tile { filter: grayscale(.9) brightness(1.1) contrast(.84); }
 [data-theme="dark"] .mapbox { background: #1a1d22; }
-[data-theme="dark"] .map-clean img.leaflet-tile { filter: saturate(.3) brightness(.86) contrast(1.06); }
+[data-theme="dark"] .map-clean img.leaflet-tile { filter: invert(1) hue-rotate(180deg) grayscale(.82) brightness(.92) contrast(.86); }
+[data-theme="dark"] .map-clean .mk.mine { stroke: #f1f3f6; }
 .leaflet-control-attribution { font-size: 10.5px !important; background: var(--overlay) !important; color: var(--muted) !important; border-top-left-radius: var(--r-sm); }
 .leaflet-control-attribution a { color: var(--text-2) !important; }
 .leaflet-bar { border: 1px solid var(--border) !important; box-shadow: var(--shadow-md) !important; border-radius: var(--r) !important; overflow: hidden; }

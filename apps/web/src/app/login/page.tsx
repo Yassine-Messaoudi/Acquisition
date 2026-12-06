@@ -2,6 +2,7 @@
 import { useState, type FormEvent } from "react";
 import { api, ApiError } from "@/lib/api";
 import { ErrorBox, Field } from "@/components/ui";
+import { BrandMark } from "@/components/icons";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -27,7 +28,7 @@ export default function LoginPage() {
   return (
     <main style={{ maxWidth: 380, margin: "12vh auto", padding: "0 16px" }}>
       <div className="card">
-        <h1>Client Acquisition Workspace</h1>
+        <div className="login-brand"><BrandMark size={34} id="login" /><h1>Clientward</h1></div>
         <p className="muted">Private workspace. Sign in as the owner.</p>
         <form className="form" onSubmit={submit}>
           <Field label="Email">

@@ -50,12 +50,20 @@ export function Icon({ name, size = 18, stroke = 1.75 }: { name: string; size?: 
   );
 }
 
-/** Workspace mark: a location point inside a survey grid. */
-export function BrandMark({ size = 16 }: { size?: number }) {
+/** Clientward mark: a blue C with a swoosh leading to a paper plane (the arrow follows the text colour, so it reads on dark backgrounds). */
+export const BRAND_BLUE = "#1f5ff2";
+export function BrandMark({ size = 16, id = "bm" }: { size?: number; id?: string }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true" focusable="false">
-      <path d="M3 8h18M3 16h18M8 3v18M16 3v18" stroke="currentColor" strokeOpacity=".32" strokeWidth="1.4" />
-      <circle cx="16" cy="8" r="3.2" fill="currentColor" />
+    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden="true" focusable="false">
+      <defs>
+        <mask id={`${id}-cut`}>
+          <rect width="32" height="32" fill="#fff" />
+          <path d="M3.6 27.6C8 20.4 14.2 16.6 22.6 14.6" stroke="#000" strokeWidth="3.2" strokeLinecap="round" />
+        </mask>
+      </defs>
+      <path mask={`url(#${id}-cut)`} d="M23 8.6A11 11 0 1 0 23 23.4" stroke={BRAND_BLUE} strokeWidth="5.4" />
+      <path d="M5.2 27.4C9.4 20.6 14.6 17.3 21.4 15.6 16 18.4 12 21.8 9.6 26.4 8.6 27.6 6.4 28.4 5.2 27.4Z" fill={BRAND_BLUE} />
+      <path d="M16.6 11.9 27.4 9.2 22.6 18.6 21.6 14.6Z" fill="currentColor" />
     </svg>
   );
 }

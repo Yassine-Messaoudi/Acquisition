@@ -183,9 +183,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className={`shell${collapsed ? " collapsed" : ""}${navOpen ? " nav-open" : ""}`} onClick={(e) => { if (navOpen && e.target === e.currentTarget) setNavOpen(false); }}>
         <nav className="sidebar" aria-label="Main">
           <div className="sb-head">
-            <Link href="/" className="brand" aria-label="Acquisition Workspace, overview">
-              <span className="brand-mark"><BrandMark /></span>
-              <span className="brand-text"><strong>Acquisition</strong><span>Workspace</span></span>
+            <Link href="/" className="brand" aria-label="Clientward, overview">
+              <span className="brand-mark"><BrandMark size={26} /></span>
+              <span className="brand-text"><strong>Clientward</strong></span>
             </Link>
             <button className="sb-collapse" onClick={() => setCollapse(!collapsed)} aria-label={collapsed ? "Expand the sidebar" : "Collapse the sidebar"}
               aria-expanded={!collapsed} title={collapsed ? "Expand" : "Collapse"}>
