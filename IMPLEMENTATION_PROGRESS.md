@@ -120,6 +120,12 @@ Last updated: 2026-12-04.
 - Verified: pytest 145 passed (4 new in `test_osm.py`), `tsc` clean, `npm run e2e` 7 passed / 3 opt-in skipped; live search in Zürich passed (see VERIFICATION.md).
 - Limits: OpenStreetMap coverage varies by country and town (dense in Switzerland and Germany, thinner in some places); "no website listed" is a lead, not proof; the public Overpass servers are shared and sometimes busy. Manually added and CSV-imported prospects have no map position.
 
+## Map redesign and new look (2026-12-06)
+
+- **Map**: full-height map with a right-hand panel (can be hidden): place search box (any city, town or postcode in the chosen country, via OpenStreetMap Nominatim, 1 request/s, `GET /map/place`), then collapsible sections *Selected shop*, *Find businesses*, *Show on the map* (counts per colour), *My list*, *Results*. Nearby shops are grouped into numbered circles whose ring shows the red/orange/green/grey share; clicking one zooms in. *Clean* (muted) or *Colour* map style. Repeat searches of the same or a smaller area are answered from a 30-minute cache.
+- **Whole app**: new theme (white sticky sidebar grouped Find / Reach / Deliver / Settings with icons, sticky top bar, cards with shadows, restyled tables, forms, buttons, badges and tabs); on phones the sidebar becomes a scrolling strip.
+- Verified: pytest 147 passed, `tsc` clean, pages checked by hand in the browser at 1440 px and 375 px (Overview, Prospects, prospect detail, Map, Projects, Setup; no sideways overflow). **Not run**: `npm run e2e` (the specs sign in with `OWNER_PASSWORD` from `.env`, which no longer matches the account).
+
 ## Calls & visits, English only (2026-12-05)
 
 For the owner's own first use: local shops (barbers and similar) with no website, mostly without a published email, reached by phone or in person.

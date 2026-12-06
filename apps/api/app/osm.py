@@ -298,6 +298,45 @@ def _create(db: Session, ws, actor, p: dict[str, Any], src: SourcePolicy, now) -
     return str(opp.id)
 
 
+PLACE_FETCH: Callable[[str], list[dict[str, Any]]] | None = None   # tests replace this
+_last_place: dict[str, float] = {}
+
+
+def find_place(ws, q: str, country: str | None = None) -> list[dict[str, Any]]:
+    """Cities, towns, districts or postcodes matching what the operator typed (OpenStreetMap Nominatim)."""
+    q = " ".join((q or "").split())[:120]
+    if len(q) < 2:
+        raise DomainError("place_too_short", "Type at least two letters of a city, town or postcode.", 422)
+    params = {"q": q, "format": "jsonv2", "limit": "6", "addressdetails": "0", "accept-language": "en"}
+    if country and len(country) == 2 and country.isalpha():
+        params["countrycodes"] = country.lower()
+    url = get_settings().osm_nominatim_url + "?" + urllib.parse.urlencode(params)
+    if PLACE_FETCH is not None:
+        raw = PLACE_FETCH(url)
+    else:
+        with _lock:
+            now = time.monotonic()
+            if now - _last_place.get(str(ws), 0) < 1.0:
+                raise DomainError("place_rate_limited", "One place search per second, please.", 429)
+            _last_place[str(ws)] = now
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
+        try:
+            with urllib.request.urlopen(req, timeout=15) as r:  # noqa: S310 - fixed, configured https endpoint
+                raw = json.loads(r.read(2_000_000))
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            raise DomainError("place_unavailable", "The place search could not be reached. Try again, or pick a city from the list.", 502) from None
+    out = []
+    for p in raw if isinstance(raw, list) else []:
+        try:
+            lat, lon = float(p["lat"]), float(p["lon"])
+            bb = [float(x) for x in p.get("boundingbox") or []]  # south, north, west, east
+        except (KeyError, TypeError, ValueError):
+            continue
+        out.append({"name": p.get("display_name") or q, "lat": lat, "lon": lon, "kind": p.get("type") or p.get("addresstype"),
+                    "bounds": {"south": bb[0], "north": bb[1], "west": bb[2], "east": bb[3]} if len(bb) == 4 else None})
+    return out
+
+
 GREEN = ("independent_site_found",)
 RED = ("no_link_in_source", "search_found_none", "owner_confirmed_none")
 

@@ -126,3 +126,20 @@ def test_repeat_and_zoomed_in_searches_use_recent_results(client, owner, fake):
     # Another type, or an area outside, asks OpenStreetMap again.
     client.get("/api/v1/map/search", params={**params, "category": "bakery"})
     assert len(fake) == 2
+
+
+def test_place_search(client, owner, monkeypatch):
+    seen = []
+
+    def fake(url):
+        seen.append(url)
+        return [{"display_name": "Lausanne, Vaud, Switzerland", "lat": "46.52", "lon": "6.63", "type": "city",
+                 "boundingbox": ["46.50", "46.60", "6.58", "6.72"]}, {"display_name": "broken"}]
+
+    monkeypatch.setattr(osm, "PLACE_FETCH", fake)
+    r = client.get("/api/v1/map/place", params={"q": "  Lausanne ", "country": "CH"})
+    assert r.status_code == 200, r.text
+    assert r.json() == [{"name": "Lausanne, Vaud, Switzerland", "lat": 46.52, "lon": 6.63, "kind": "city",
+                         "bounds": {"south": 46.5, "north": 46.6, "west": 6.58, "east": 6.72}}]
+    assert "q=Lausanne&" in seen[0] and "countrycodes=ch" in seen[0]
+    assert client.get("/api/v1/map/place", params={"q": "L"}).json()["error"]["code"] == "place_too_short"

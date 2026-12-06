@@ -1127,6 +1127,11 @@ def map_categories(principal: Principal = P):
     return [{"key": k, "label": v[0]} for k, v in osm.CATEGORIES.items()]
 
 
+@router.get("/map/place")
+def map_place(q: str, country: str | None = None, principal: Principal = P):
+    return osm.find_place(principal.workspace_id, q, country)
+
+
 @router.get("/map/search")
 def map_search(category: str, country: str, south: float, west: float, north: float, east: float,
                principal: Principal = P, db: Session = DB):

@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     osm_overpass_url: str = ("https://overpass-api.de/api/interpreter,https://overpass.private.coffee/api/interpreter,"
                              "https://overpass.kumi.systems/api/interpreter")
     osm_min_seconds_between_searches: int = 5
+    # Place-name search (city, town, postcode) for the map: OpenStreetMap Nominatim, fair use (1 request per second).
+    osm_nominatim_url: str = "https://nominatim.openstreetmap.org/search"
 
     # Limits
     import_max_bytes: int = 5 * 1024 * 1024
