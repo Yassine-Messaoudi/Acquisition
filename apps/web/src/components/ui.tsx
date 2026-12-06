@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiError } from "@/lib/api";
+import { Skeleton, useIndicator } from "@/motion";
 
 export function useLoad<T>(loader: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
@@ -52,8 +53,8 @@ export function Card({ title, children, actions, className }: { title?: ReactNod
   );
 }
 
-export function Loading({ label = "Loading…" }: { label?: string }) {
-  return <p className="muted" role="status">{label}</p>;
+export function Loading({ label = "Loading…", rows = 4 }: { label?: string; rows?: number }) {
+  return <div aria-label={label}><Skeleton rows={rows} /></div>;
 }
 
 export function ErrorBox({ error, onRetry }: { error: ApiError | Error | null | undefined; onRetry?: () => void }) {
@@ -140,7 +141,7 @@ export function ActionButton({
           }
         }}
       >
-        {busy ? "Working…" : children}
+        {busy ? <><span className="spin" aria-hidden="true" />Working…</> : children}
       </button>
       {err && <ErrorBox error={err} />}
     </span>
@@ -173,13 +174,26 @@ export function Dt({ value }: { value: string | null | undefined }) {
 }
 
 export function Tabs({ tabs, active, onChange }: { tabs: { key: string; label: string }[]; active: string; onChange: (k: string) => void }) {
+  const { box, rect } = useIndicator<HTMLDivElement>("button.active", [active, tabs.length]);
   return (
-    <div className="tabs" role="tablist">
+    <div className="tabs" role="tablist" ref={box}
+      onKeyDown={(e) => {
+        const i = tabs.findIndex((t) => t.key === active);
+        const next = e.key === "ArrowRight" ? tabs[(i + 1) % tabs.length] : e.key === "ArrowLeft" ? tabs[(i - 1 + tabs.length) % tabs.length] : null;
+        if (next) { e.preventDefault(); onChange(next.key); requestAnimationFrame(() => box.current?.querySelector<HTMLElement>("button.active")?.focus()); }
+      }}>
       {tabs.map((t) => (
-        <button key={t.key} role="tab" aria-selected={active === t.key} className={active === t.key ? "active" : ""} onClick={() => onChange(t.key)}>
+        <button key={t.key} role="tab" aria-selected={active === t.key} tabIndex={active === t.key ? 0 : -1}
+          className={active === t.key ? "active" : ""} onClick={() => onChange(t.key)}>
           {t.label}
         </button>
       ))}
+      <span className="tab-ink" aria-hidden="true" style={rect ? { transform: `translateX(${rect.x}px)`, width: rect.w } : undefined} />
     </div>
   );
+}
+
+/** Wraps a tab's content so switching tabs fades the new content in without moving the page. */
+export function TabPanel({ k, children }: { k: string; children: ReactNode }) {
+  return <div key={k} role="tabpanel" className="tab-panel">{children}</div>;
 }

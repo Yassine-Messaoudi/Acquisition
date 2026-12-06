@@ -50,10 +50,10 @@ test("map: country hint, picking a city searches by itself, colours, details", a
   await page.getByRole("complementary", { name: "Map panel" }).getByRole("button", { name: "Zürich", exact: true }).click(); // searches once the map arrives
   await expect(page.getByText("3 hairdressers & barbers found")).toBeVisible({ timeout: 15_000 });
   expect(searches).toBe(1);
-  await expect(page.locator(".mp-results li").first()).toContainText("Fictional Red Cuts"); // red first
-  await expect(page.locator(".mp-results li")).toHaveCount(3);
+  await expect(page.locator(".mp-results tr").first()).toContainText("Fictional Red Cuts"); // red first
+  await expect(page.locator(".mp-results tr")).toHaveCount(3);
 
-  await page.locator(".mp-results li", { hasText: "Fictional Red Cuts" }).getByRole("button").click();
+  await page.locator(".mp-results tr", { hasText: "Fictional Red Cuts" }).getByRole("button").click();
   const details = page.locator(".mp-details");
   await expect(details).toContainText("Fictional Red Cuts");
   await expect(details.getByRole("link", { name: "+41 44 000 00 00" })).toBeVisible();
@@ -62,7 +62,7 @@ test("map: country hint, picking a city searches by itself, colours, details", a
   await details.getByRole("button", { name: "Add to my list" }).click();
   await expect(page.getByRole("button", { name: "Add 1 as prospects" })).toBeVisible();
   await page.getByLabel("Website listed", { exact: true }).uncheck();
-  await expect(page.locator(".mp-results li", { hasText: "Fictional Green Barber" })).toHaveCount(0);
+  await expect(page.locator(".mp-results tr", { hasText: "Fictional Green Barber" })).toHaveCount(0);
   await expect(page.getByText(/OpenStreetMap contributors/).first()).toBeVisible();
   await page.getByLabel("Country").selectOption("MA");
   await expect(page.getByRole("button", { name: "Casablanca" })).toBeVisible();
@@ -77,7 +77,7 @@ test("map: live OpenStreetMap search in Zürich, add one shop with no website li
   await expect(page.getByText(/hairdressers & barbers found/i)).toBeVisible({ timeout: 150_000 });
   await page.setViewportSize({ width: 1440, height: 1100 });
   await page.screenshot({ path: "test-results/map-zurich.png" });
-  const red = page.locator(".mp-results li", { has: page.locator('input[type="checkbox"]') }).filter({ has: page.locator('.dot[style*="217, 45, 32"], .dot[style*="d92d20"]') }).first();
+  const red = page.locator(".mp-results tr", { has: page.locator('input[type="checkbox"]') }).filter({ has: page.locator('.dot[style*="217, 45, 32"], .dot[style*="d92d20"]') }).first();
   await expect(red).toBeVisible();
   const name = (await red.locator("strong").innerText()).trim();
   await red.getByRole("button").click();

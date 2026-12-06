@@ -4,7 +4,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { api, newKey } from "@/lib/api";
 import {
-  ActionButton, Badge, Card, Dt, Empty, ErrorBox, Field, Fixture, Loading, Money, PageHeader, StateBadge, Tabs, useLoad,
+  ActionButton, Badge, Card, Dt, Empty, ErrorBox, Field, Fixture, Loading, Money, PageHeader, StateBadge, TabPanel, Tabs, useLoad,
 } from "@/components/ui";
 import { CommercialProfile, QualificationCard, ReportedFinancials, ScenarioCalculator } from "./research";
 import { StartTimer } from "@/components/timer";
@@ -48,14 +48,16 @@ export default function ProspectDetail() {
       {d.opportunity.do_not_contact_at && !d.opportunity.erased_at && <div className="notice">This business asked not to be contacted. Calls, visits and email are blocked (see Calls &amp; visits).</div>}
       {d.opportunity.erased_at && <div className="notice">Erased on {new Date(d.opportunity.erased_at).toLocaleDateString()}: {d.opportunity.erasure_reason}. Personal and research details were removed; any suppression is kept.</div>}
       <Tabs tabs={TABS} active={tab} onChange={change} />
-      {tab === "overview" && <OverviewTab d={d} reload={reload} />}
-      {tab === "evidence" && <EvidenceTab d={d} reload={reload} />}
-      {tab === "website" && <WebsiteTab d={d} reload={reload} />}
-      {tab === "commercial" && <CommercialTab d={d} reload={reload} />}
-      {tab === "contact" && <ContactLogTab d={d} reload={reload} />}
-      {tab === "messages" && <MessagesTab d={d} reload={reload} />}
-      {tab === "proposals" && <ProposalsTab d={d} reload={reload} />}
-      {tab === "activity" && <ActivityTab d={d} reload={reload} />}
+      <TabPanel k={tab}>
+        {tab === "overview" && <OverviewTab d={d} reload={reload} />}
+        {tab === "evidence" && <EvidenceTab d={d} reload={reload} />}
+        {tab === "website" && <WebsiteTab d={d} reload={reload} />}
+        {tab === "commercial" && <CommercialTab d={d} reload={reload} />}
+        {tab === "contact" && <ContactLogTab d={d} reload={reload} />}
+        {tab === "messages" && <MessagesTab d={d} reload={reload} />}
+        {tab === "proposals" && <ProposalsTab d={d} reload={reload} />}
+        {tab === "activity" && <ActivityTab d={d} reload={reload} />}
+      </TabPanel>
     </>
   );
 }
