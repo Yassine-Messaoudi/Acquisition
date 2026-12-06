@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 import { useI18n } from "@/lib/i18n";
 import { Badge, Card, Dt, Empty, ErrorBox, Loading, Money, PageHeader, useLoad } from "@/components/ui";
-import { Icon } from "@/components/icons";
+import { BrandMark, Icon } from "@/components/icons";
 import { AnimatedNumber } from "@/motion";
 
 const TASK_KIND: Record<string, string> = { reply_needed: "reply", mail_review: "mail review", change_request: "change request", follow_up: "follow-up" };
@@ -13,6 +13,11 @@ const STAGES: [string, string][] = [
   ["Prospects recorded", "Prospects"], ["Researched", "Researched"], ["Qualified (scored)", "Qualified"], ["Replied", "Replied"],
   ["Interested", "Interested"], ["Proposal sent", "Proposal sent"], ["Proposal accepted", "Won"], ["Deposit received", "Deposit received"], ["Completed", "Completed"],
 ];
+
+// Overview heading carries the Clientward mark (the arrow follows the text colour: navy in light, white in dark).
+const OverviewTitle = ({ text }: { text: string }) => (
+  <span className="brand-title"><BrandMark size={30} id="ov" />{text}</span>
+);
 
 function Kpi({ label, value, sub, alert, icon }: { label: string; value: React.ReactNode; sub?: React.ReactNode; alert?: boolean; icon: string }) {
   return (
@@ -53,7 +58,7 @@ function Pipeline({ steps }: { steps: { label: string; count: number }[] }) {
 export default function Overview() {
   const { t } = useI18n();
   const { data, error, loading, reload } = useLoad(() => Promise.all([api("/overview"), api("/reports/funnel").catch(() => null)]));
-  if (loading && !data) return <><PageHeader title={t("overview.title")} /><Loading rows={6} /></>;
+  if (loading && !data) return <><PageHeader title={<OverviewTitle text={t("overview.title")} />} /><Loading rows={6} /></>;
   if (error) return <ErrorBox error={error} onRetry={reload} />;
   const [d, funnel] = data as [any, any];
   const collected = Object.entries(d.collected_by_currency || {}) as [string, string][];
@@ -65,7 +70,7 @@ export default function Overview() {
 
   return (
     <>
-      <PageHeader title={t("overview.title")} sub="Your acquisition journey from discovery to payment. Actual values only; amounts are never summed across currencies."
+      <PageHeader title={<OverviewTitle text={t("overview.title")} />} sub="Your acquisition journey from discovery to payment. Actual values only; amounts are never summed across currencies."
         actions={<><Link className="btn" href="/prospects">Prospects</Link><Link className="btn primary" href="/map"><Icon name="target" size={15} />Find businesses</Link></>} />
       {d.prospect_count === 0 && (
         <Card>
