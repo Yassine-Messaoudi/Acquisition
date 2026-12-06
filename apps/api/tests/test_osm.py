@@ -23,6 +23,7 @@ ELEMENTS = [
 @pytest.fixture
 def fake(monkeypatch):
     calls: list[str] = []
+    osm._cache.clear()
 
     def fetch(query):
         calls.append(query)
@@ -105,8 +106,23 @@ def test_add_places_as_prospects(client, db, owner, fake):
 def test_search_is_throttled(owner, db, monkeypatch):
     monkeypatch.setattr(osm, "FETCH", lambda q: {"elements": []})
     osm._last.clear()
+    osm._cache.clear()
     osm.search(db, owner.workspace_id, category="bakery", country="FR", **ZURICH)
-    with pytest.raises(Exception) as e:
-        osm.search(db, owner.workspace_id, category="bakery", country="FR", **ZURICH)
+    with pytest.raises(Exception) as e:  # a different area is a new request: throttled
+        osm.search(db, owner.workspace_id, category="bakery", country="FR", south=46.0, west=6.0, north=46.1, east=6.1)
     assert getattr(e.value, "code", None) == "osm_rate_limited"
     osm._last.clear()
+
+
+def test_repeat_and_zoomed_in_searches_use_recent_results(client, owner, fake):
+    params = {"category": "hairdresser", "country": "CH", **ZURICH}
+    first = client.get("/api/v1/map/search", params=params).json()
+    again = client.get("/api/v1/map/search", params=params).json()
+    assert first["cached"] is False and again["cached"] is True and len(fake) == 1
+    assert len(again["places"]) == len(first["places"]) == 3
+    # Zooming in inside the searched area: no new request, only the places inside.
+    inner = client.get("/api/v1/map/search", params={**params, "south": 47.365, "west": 8.53, "north": 47.39, "east": 8.545}).json()
+    assert inner["cached"] is True and [p["name"] for p in inner["places"]] == ["Fictional Fade Zürich", "Fictional Insta Cuts"]
+    # Another type, or an area outside, asks OpenStreetMap again.
+    client.get("/api/v1/map/search", params={**params, "category": "bakery"})
+    assert len(fake) == 2

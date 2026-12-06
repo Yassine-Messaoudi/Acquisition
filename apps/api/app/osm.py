@@ -50,6 +50,7 @@ TIMEZONES = {"CH": "Europe/Zurich", "FR": "Europe/Paris", "DE": "Europe/Berlin",
              "MA": "Africa/Casablanca", "TN": "Africa/Tunis", "DZ": "Africa/Algiers"}
 MAX_SPAN_DEG = 0.6          # roughly a large city and its surroundings
 MAX_RESULTS = 800
+TIMEOUT = 95                # seconds; the public servers can be slow at busy times
 SOURCE_NAME = "OpenStreetMap (map search)"
 USER_AGENT = "ClientAcquisitionWorkspace/1.0 (self-hosted; map search)"
 
@@ -63,25 +64,28 @@ def _post(query: str) -> dict[str, Any]:
         return FETCH(query)
     data = urllib.parse.urlencode({"data": query}).encode()
     urls = [u.strip() for u in get_settings().osm_overpass_url.split(",") if u.strip()]
-    last_error = "busy"
-    for url in urls:  # public instances share the load; a busy one is skipped
+    seen: set[str] = set()  # what went wrong on each server: busy, slow, unreachable
+    for url in urls:  # public instances share the load; a busy, slow or broken one is skipped
         req = urllib.request.Request(url, data=data, method="POST",
                                      headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=45) as r:  # noqa: S310 - fixed, configured https endpoints
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as r:  # noqa: S310 - fixed, configured https endpoints
                 return json.loads(r.read(20_000_000))
         except urllib.error.HTTPError as e:
-            if e.code in (429, 502, 503, 504):
-                last_error = "busy"
-                continue
             if e.code == 400:
                 raise DomainError("osm_query_refused", "OpenStreetMap refused the search. Try a smaller area.", 502) from None
-            last_error = f"HTTP {e.code}"
-        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
-            last_error = "unreachable"
-    if last_error == "busy":
+            seen.add("busy" if e.code in (429, 502, 503, 504) else "unreachable")
+        except urllib.error.URLError as e:
+            seen.add("slow" if isinstance(e.reason, TimeoutError) else "unreachable")
+        except TimeoutError:
+            seen.add("slow")
+        except (OSError, ValueError):  # includes an error page instead of data (a broken mirror)
+            seen.add("unreachable")
+    if "busy" in seen:
         raise DomainError("osm_busy", "The OpenStreetMap search servers are busy right now. Wait a minute and try again.", 503)
-    raise DomainError("osm_unavailable", f"The OpenStreetMap search service could not be used ({last_error}). Try again later.", 502)
+    if "slow" in seen:
+        raise DomainError("osm_slow", "OpenStreetMap is answering very slowly right now. Try again in a minute, or search a smaller area.", 504)
+    raise DomainError("osm_unavailable", "The OpenStreetMap search servers could not be reached. Try again in a minute.", 502)
 
 
 def _throttle(ws) -> None:
@@ -92,6 +96,37 @@ def _throttle(ws) -> None:
         if last is not None and now - last < gap:
             raise DomainError("osm_rate_limited", f"One map search every {gap} seconds, please.", 429)
         _last[str(ws)] = now
+
+
+# Recent results, so searching the same city again (or zooming in after a search) is instant and spares the public servers.
+CACHE_SECONDS = 30 * 60
+_cache: list[tuple[float, str, tuple[float, float, float, float], list[dict[str, Any]]]] = []
+
+
+def _remember(category: str, box: tuple[float, float, float, float], elements: list[dict[str, Any]]) -> None:
+    with _lock:
+        _cache.append((time.monotonic(), category, box, elements))
+        del _cache[:-30]
+
+
+def _cached(category: str, south: float, west: float, north: float, east: float):
+    """Elements of a recent search of the same type whose area contains this one (filtered to it), or (None, False)."""
+    now = time.monotonic()
+    with _lock:
+        _cache[:] = [c for c in _cache if now - c[0] < CACHE_SECONDS]
+        for _, cat, (s, w, n, e), els in reversed(_cache):
+            if cat == category and s <= south and w <= west and n >= north and e >= east:
+                if len(els) > MAX_RESULTS and (s, w, n, e) != (south, west, north, east):
+                    continue  # a truncated result may miss places in the smaller area
+                inside = [el for el in els if _inside(el, south, west, north, east)]
+                return inside, True
+    return None, False
+
+
+def _inside(el: dict[str, Any], south: float, west: float, north: float, east: float) -> bool:
+    lat = el.get("lat", (el.get("center") or {}).get("lat"))
+    lon = el.get("lon", (el.get("center") or {}).get("lon"))
+    return lat is not None and lon is not None and south <= lat <= north and west <= lon <= east
 
 
 def _bbox(south: float, west: float, north: float, east: float) -> str:
@@ -150,9 +185,13 @@ def search(db: Session, ws, *, category: str, country: str, south: float, west: 
     if len(country) != 2 or not country.isalpha():
         raise DomainError("invalid_country", "Choose a country.", 422)
     box = _bbox(south, west, north, east)
-    _throttle(ws)
-    parts = "".join(f"nwr{f}({box});" for f in CATEGORIES[category][1])
-    data = _post(f"[out:json][timeout:40];({parts});out center tags {MAX_RESULTS + 1};")
+    elements, cached = _cached(category, south, west, north, east)
+    if elements is None:
+        _throttle(ws)
+        parts = "".join(f"nwr{f}({box});" for f in CATEGORIES[category][1])
+        elements = _post(f"[out:json][timeout:80];({parts});out center tags {MAX_RESULTS + 1};").get("elements", [])
+        _remember(category, (south, west, north, east), elements)
+    data = {"elements": elements}
     places = [p for p in (_place(el, country) for el in data.get("elements", [])) if p]
     truncated = len(data.get("elements", [])) > MAX_RESULTS
     places = places[:MAX_RESULTS]
@@ -162,7 +201,7 @@ def search(db: Session, ws, *, category: str, country: str, south: float, west: 
     for p in places:
         p["prospect_id"] = str(known[p["osm_ref"]]) if p["osm_ref"] in known else None
     counts = {k: sum(1 for p in places if p["website_class"] == k) for k in ("none", "social", "listed")}
-    return {"places": places, "truncated": truncated, "counts": counts, "category": category,
+    return {"places": places, "truncated": truncated, "counts": counts, "category": category, "cached": cached,
             "attribution": "© OpenStreetMap contributors (ODbL)", "searched_at": utcnow().isoformat()}
 
 
@@ -202,7 +241,7 @@ def add(db: Session, ws, actor, *, osm_refs: list[str], country: str) -> dict[st
     if any(todo.values()):
         # Re-read the places from OpenStreetMap: what is stored comes from the source, not from the browser.
         q = "".join(f"{t}(id:{','.join(v)});" for t, v in todo.items() if v)
-        data = _post(f"[out:json][timeout:40];({q});out center tags;")
+        data = _post(f"[out:json][timeout:80];({q});out center tags;")
         src = _source(db, ws)
         today = utcnow()
         for el in data.get("elements", []):

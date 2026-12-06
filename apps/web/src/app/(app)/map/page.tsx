@@ -1,7 +1,7 @@
 "use client";
 import dynamic from "next/dynamic";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { ActionButton, Badge, Card, Field, PageHeader } from "@/components/ui";
 import type { Bounds, MapPoint } from "@/components/mapview";
@@ -52,6 +52,10 @@ export default function MapPage() {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [city, setCity] = useState("");
+  const [searched, setSearched] = useState<Bounds | null>(null);
+  const autoSearch = useRef(false); // search once the map has finished moving to the chosen city
+  const details = useRef<HTMLDivElement>(null);
 
   useEffect(() => { api("/map/categories").then((c: any) => setCategories(c)).catch(() => {}); }, []);
   const span = bounds ? Math.max(bounds.north - bounds.south, bounds.east - bounds.west) : 99;
@@ -64,18 +68,30 @@ export default function MapPage() {
   useEffect(() => { const t = setTimeout(() => loadMine(), 300); return () => clearTimeout(t); }, [bounds]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const go = (lat: number, lon: number, zoom: number) => setView((v) => ({ lat, lon, zoom, seq: v.seq + 1 }));
-  const pickCountry = (c: string) => { setCountry(c); const x = COUNTRIES[c].c; go(x[0], x[1], x[2]); };
+  const pickCountry = (c: string) => { setCountry(c); setCity(""); autoSearch.current = false; const x = COUNTRIES[c].c; go(x[0], x[1], x[2]); };
 
-  const search = async () => {
-    if (!bounds) return;
+  const search = async (cat: string = category, b: Bounds | null = bounds) => {
+    if (!b || busy) return;
     setBusy(true); setError(null);
     try {
-      const qs = new URLSearchParams({ category, country, ...Object.fromEntries(Object.entries(bounds).map(([k, v]) => [k, String(v)])) });
+      const qs = new URLSearchParams({ category: cat, country, ...Object.fromEntries(Object.entries(b).map(([k, v]) => [k, String(v)])) });
       const d: any = await api(`/map/search?${qs}`);
-      setPlaces(d.places); setChecked(new Set()); setSelected(null);
-      setMeta({ truncated: d.truncated, label: categories.find((c) => c.key === category)?.label || category });
-    } catch (e: any) { setError(e?.message || String(e)); } finally { setBusy(false); }
+      setPlaces(d.places); setChecked(new Set()); setSelected(null); setSearched(b);
+      setMeta({ truncated: d.truncated, label: categories.find((c) => c.key === cat)?.label || cat });
+    } catch (e: any) {
+      // Never leave the previous area's dots and counts on screen after a failed search.
+      setError(e?.message || String(e)); setPlaces([]); setMeta(null); setSearched(null); setSelected(null);
+    } finally { setBusy(false); }
   };
+  useEffect(() => {
+    if (autoSearch.current && bounds && canSearch && categories.length) { autoSearch.current = false; search(); }
+  }, [bounds, categories]); // eslint-disable-line react-hooks/exhaustive-deps
+  const select = (key: string) => {
+    setSelected(key);
+    if (window.innerWidth < 900) setTimeout(() => details.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }), 50);
+  };
+  const center = bounds ? { lat: (bounds.north + bounds.south) / 2, lon: (bounds.east + bounds.west) / 2 } : null;
+  const moved = !!(searched && center && (center.lat < searched.south || center.lat > searched.north || center.lon < searched.west || center.lon > searched.east));
 
   const add = async (refs: string[]) => {
     const d: any = await api("/map/add", { method: "POST", json: { osm_refs: refs, country } });
@@ -108,12 +124,12 @@ export default function MapPage() {
         <div className="form cols map-controls">
           <Field label="Country"><select value={country} onChange={(e) => pickCountry(e.target.value)}>
             {Object.entries(COUNTRIES).map(([k, v]) => <option key={k} value={k}>{v.name}</option>)}</select></Field>
-          <Field label="City"><select value="" onChange={(e) => { const c = COUNTRIES[country].cities.find((x) => x[0] === e.target.value); if (c) go(c[1], c[2], 14); }}>
+          <Field label="City"><select value={city} onChange={(e) => { const c = COUNTRIES[country].cities.find((x) => x[0] === e.target.value); setCity(e.target.value); if (c) { autoSearch.current = true; go(c[1], c[2], 14); } }}>
             <option value="">Jump to a city…</option>{COUNTRIES[country].cities.map(([n]) => <option key={n} value={n}>{n}</option>)}</select></Field>
-          <Field label="Business type"><select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <Field label="Business type"><select value={category} onChange={(e) => { setCategory(e.target.value); if (canSearch) search(e.target.value); }}>
             {categories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</select></Field>
           <div className="field"><span className="label">&nbsp;</span>
-            <button className="btn primary" disabled={!canSearch || busy || !categories.length} onClick={search}>{busy ? "Searching…" : "Search this area"}</button>
+            <button className="btn primary" disabled={!canSearch || busy || !categories.length} onClick={() => search()}>{busy ? "Searching…" : "Search this area"}</button>
             {!canSearch && <span className="hint">Zoom in to a city to search.</span>}</div>
         </div>
         <div className="row map-legend">
@@ -123,13 +139,19 @@ export default function MapPage() {
           <label className="row"><input type="checkbox" checked={showMine} onChange={(e) => setShowMine(e.target.checked)} /><span className="dot ring" />My prospects</label>
           <label className="row"><input type="checkbox" checked={hideAdded} onChange={(e) => setHideAdded(e.target.checked)} />Hide places already added</label>
         </div>
-        {error && <div className="notice">{error}</div>}
         {meta && <p className="muted small">{places.length} {meta.label.toLowerCase()} found in this area{meta.truncated ? " (only the first 800: zoom in to see all)" : ""}. OpenStreetMap is volunteer data: “no website listed” is a lead, not proof. Check before you call.</p>}
       </Card>
 
       <div className="map-layout">
-        <MapView points={points} view={view} onSelect={setSelected} onBounds={setBounds} />
-        <Card title="Details" className="map-details">
+        <div className="map-wrap">
+          <MapView points={points} view={view} onSelect={select} onBounds={setBounds} />
+          {busy ? <div className="map-overlay"><span className="spinner" />Searching OpenStreetMap for {(categories.find((c) => c.key === category)?.label || "").toLowerCase()}… this usually takes 10 to 40 seconds, sometimes up to a minute and a half.</div>
+            : error ? <div className="map-overlay map-overlay-error"><span>{error}</span>{canSearch && <button className="btn primary small" onClick={() => search()}>Try again</button>}</div>
+            : !canSearch && places.length === 0 ? <div className="map-overlay">Choose a city above, or zoom in on the map, to see the shops.</div>
+            : moved ? <div className="map-overlay"><button className="btn primary small" onClick={() => search()}>Search here</button> You moved the map: the dots are from the previous area.</div>
+            : null}
+        </div>
+        <div ref={details}><Card title="Details" className="map-details">
           {sel ? (
             <div className="stack">
               <div><strong>{sel.name}</strong>{sel.activity && <div className="muted">{sel.activity.replaceAll("_", " ")}</div>}</div>
@@ -151,7 +173,7 @@ export default function MapPage() {
               <Link className="btn" href={`/prospects/${selMine.id}`}>Open prospect</Link>
             </div>
           ) : <p className="muted">Click a point on the map, or a row below.</p>}
-        </Card>
+        </Card></div>
       </div>
 
       {places.length > 0 && (
@@ -161,7 +183,7 @@ export default function MapPage() {
               onChange={(e) => setChecked(e.target.checked ? new Set(visible.filter((p) => !p.prospect_id).slice(0, 50).map((p) => p.osm_ref)) : new Set())} /></th>
               <th>Business</th><th>Address</th><th>Phone</th><th>Website</th><th></th></tr></thead>
             <tbody>{visible.map((p) => (
-              <tr key={p.osm_ref} className={selected === `p:${p.osm_ref}` ? "selected" : ""} onClick={() => { setSelected(`p:${p.osm_ref}`); go(p.lat, p.lon, Math.max(view.zoom, 16)); }}>
+              <tr key={p.osm_ref} className={selected === `p:${p.osm_ref}` ? "selected" : ""} onClick={() => { select(`p:${p.osm_ref}`); go(p.lat, p.lon, Math.max(view.zoom, 16)); }}>
                 <td onClick={(e) => e.stopPropagation()}>{!p.prospect_id && <input type="checkbox" aria-label={`Select ${p.name}`} checked={checked.has(p.osm_ref)}
                   onChange={(e) => { const s = new Set(checked); if (e.target.checked) { if (s.size < 50) s.add(p.osm_ref); } else s.delete(p.osm_ref); setChecked(s); }} />}</td>
                 <td><span className="dot" style={{ background: COLOR[p.website_class] }} /> {p.name}</td>
