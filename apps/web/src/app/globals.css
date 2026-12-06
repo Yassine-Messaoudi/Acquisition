@@ -279,3 +279,6 @@ input:focus, input:focus-within, select:focus, textarea:focus { outline: 2px sol
 }
 
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Thin white lines between map tiles at some screen zoom levels (e.g. Windows scaling 125%): overlap tiles by half a pixel. */
+.leaflet-tile-container img.leaflet-tile { width: 256.5px !important; height: 256.5px !important; }

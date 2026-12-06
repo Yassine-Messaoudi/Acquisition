@@ -89,7 +89,8 @@ export default function MapView({ points, view, clean, onSelect, onBounds }: {
     const m = L.map(box.current, { zoomControl: false, preferCanvas: true }).setView([view.lat, view.lon], view.zoom);
     L.control.zoom({ position: "bottomleft" }).addTo(m);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
+      maxZoom: 19, referrerPolicy: "strict-origin-when-cross-origin", // OpenStreetMap refuses tiles without a Referer (tile usage policy)
+      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a> contributors',
     }).addTo(m);
     layer.current = L.layerGroup().addTo(m);
     const report = () => {

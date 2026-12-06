@@ -65,6 +65,27 @@ def _post(query: str) -> dict[str, Any]:
     data = urllib.parse.urlencode({"data": query}).encode()
     urls = [u.strip() for u in get_settings().osm_overpass_url.split(",") if u.strip()]
     seen: set[str] = set()  # what went wrong on each server: busy, slow, unreachable
+    for wait in BUSY_RETRY_WAITS:  # "at capacity": the servers ask clients to retry with growing waits
+        if wait:
+            if "busy" not in seen or "slow" in seen:
+                break  # retry only when a server said it was busy (a slow one already used its time)
+            SLEEP(wait)
+            seen = set()
+        result = _try_servers(urls, data, seen)
+        if result is not None:
+            return result
+    if "busy" in seen:
+        raise DomainError("osm_busy", "The OpenStreetMap search servers are busy right now. Wait a minute and try again.", 503)
+    if "slow" in seen:
+        raise DomainError("osm_slow", "OpenStreetMap is answering very slowly right now. Try again in a minute, or search a smaller area.", 504)
+    raise DomainError("osm_unavailable", "The OpenStreetMap search servers could not be reached. Try again in a minute.", 502)
+
+
+BUSY_RETRY_WAITS = (0, 4, 8, 16)  # seconds before each attempt; total stays well under the browser's wait
+SLEEP = time.sleep
+
+
+def _try_servers(urls: list[str], data: bytes, seen: set[str]) -> dict[str, Any] | None:
     for url in urls:  # public instances share the load; a busy, slow or broken one is skipped
         req = urllib.request.Request(url, data=data, method="POST",
                                      headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
@@ -81,11 +102,7 @@ def _post(query: str) -> dict[str, Any]:
             seen.add("slow")
         except (OSError, ValueError):  # includes an error page instead of data (a broken mirror)
             seen.add("unreachable")
-    if "busy" in seen:
-        raise DomainError("osm_busy", "The OpenStreetMap search servers are busy right now. Wait a minute and try again.", 503)
-    if "slow" in seen:
-        raise DomainError("osm_slow", "OpenStreetMap is answering very slowly right now. Try again in a minute, or search a smaller area.", 504)
-    raise DomainError("osm_unavailable", "The OpenStreetMap search servers could not be reached. Try again in a minute.", 502)
+    return None
 
 
 def _throttle(ws) -> None:

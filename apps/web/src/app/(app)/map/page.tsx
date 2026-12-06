@@ -155,7 +155,7 @@ export default function MapPage() {
         </div>
         {busy ? <div className="map-overlay"><span className="spinner" />Searching OpenStreetMap for {catLabel}… usually 10 to 40 seconds, sometimes up to a minute and a half.</div>
           : error ? <div className="map-overlay map-overlay-error"><span>{error}</span>{canSearch && <button className="btn primary small" onClick={() => search()}>Try again</button>}</div>
-          : !canSearch && places.length === 0 ? <div className="map-overlay">Search a city or postcode in the panel, or zoom in on the map, to see the shops.</div>
+          : !canSearch && places.length === 0 ? <div className="map-overlay"><span><strong>Nothing searched yet.</strong>{mine.length > 0 && showMine ? ` The ${mine.length === 1 ? "dot is the shop" : `${mine.length} dots are shops`} you already saved.` : ""} Shops appear once you search a city: type one in the panel or click a city name.</span></div>
           : moved ? <div className="map-overlay"><button className="btn primary small" onClick={() => search()}>Search here</button> You moved the map: the dots are from the previous area.</div>
           : canSearch && places.length === 0 ? <div className="map-overlay"><button className="btn primary small" onClick={() => search()}>Search this area</button> for {catLabel}</div>
           : null}

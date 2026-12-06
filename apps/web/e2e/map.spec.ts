@@ -45,7 +45,7 @@ test("map: country hint, picking a city searches by itself, colours, details", a
   await expect(page.locator(".leaflet-container")).toBeVisible();
   await expect(page.getByLabel("Country")).toHaveValue("CH");
   await expect(page.getByRole("button", { name: "Search this area" })).toBeDisabled(); // a whole country is too large
-  await expect(page.getByText("Search a city or postcode in the panel, or zoom in on the map, to see the shops.")).toBeVisible();
+  await expect(page.getByText("Nothing searched yet.")).toBeVisible();
 
   await page.getByRole("complementary", { name: "Map panel" }).getByRole("button", { name: "Zürich", exact: true }).click(); // searches once the map arrives
   await expect(page.getByText("3 hairdressers & barbers found")).toBeVisible({ timeout: 15_000 });

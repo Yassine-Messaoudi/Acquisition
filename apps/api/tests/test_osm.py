@@ -143,3 +143,32 @@ def test_place_search(client, owner, monkeypatch):
                          "bounds": {"south": 46.5, "north": 46.6, "west": 6.58, "east": 6.72}}]
     assert "q=Lausanne&" in seen[0] and "countrycodes=ch" in seen[0]
     assert client.get("/api/v1/map/place", params={"q": "L"}).json()["error"]["code"] == "place_too_short"
+
+
+def test_busy_servers_are_retried_with_growing_waits(monkeypatch):
+    import io
+    import urllib.error
+
+    from app.shared import DomainError
+
+    answers = ["busy", "busy", "ok"]
+    waits: list[float] = []
+
+    def urlopen(req, timeout):
+        a = answers.pop(0) if answers else "busy"
+        if a == "busy":
+            raise urllib.error.HTTPError(req.full_url, 502, "at capacity", {}, io.BytesIO(b""))
+        return io.BytesIO(b'{"elements": []}')
+
+    monkeypatch.setattr(osm, "FETCH", None)
+    monkeypatch.setattr(osm.urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(osm, "SLEEP", waits.append)
+    monkeypatch.setattr(osm, "get_settings", lambda: type("S", (), {"osm_overpass_url": "https://overpass.test/api"})())
+    assert osm._post("[out:json];") == {"elements": []}
+    assert waits == [4, 8]
+
+    answers.clear()  # always busy: gives up after the last wait with a clear message
+    waits.clear()
+    with pytest.raises(DomainError) as e:
+        osm._post("[out:json];")
+    assert e.value.code == "osm_busy" and waits == [4, 8, 16]
