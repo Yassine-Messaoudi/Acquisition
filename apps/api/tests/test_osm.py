@@ -11,7 +11,8 @@ ZURICH = dict(south=47.35, west=8.48, north=47.40, east=8.58)
 ELEMENTS = [
     {"type": "node", "id": 101, "lat": 47.371, "lon": 8.538,
      "tags": {"shop": "hairdresser", "name": "Fictional Fade Zürich", "addr:street": "Teststrasse", "addr:housenumber": "5",
-              "addr:postcode": "8001", "addr:city": "Zürich", "phone": "+41 44 000 00 01", "email": "hello@fade-zurich.example"}},
+              "addr:postcode": "8001", "addr:city": "Zürich", "phone": "+41 44 000 00 01", "email": "hello@fade-zurich.example",
+              "mobile": "+41 79 000 00 02", "opening_hours": "Tu-Sa 09:00-18:00"}},
     {"type": "way", "id": 202, "center": {"lat": 47.38, "lon": 8.54},
      "tags": {"shop": "hairdresser", "name": "Fictional Insta Cuts", "website": "https://www.instagram.com/insta.cuts.example"}},
     {"type": "node", "id": 303, "lat": 47.36, "lon": 8.52,
@@ -86,6 +87,7 @@ def test_add_places_as_prospects(client, db, owner, fake):
     fade = locs["Fictional Fade Zürich"]
     assert fade.website_status == "no_link_in_source" and fade.osm_ref == "node/101" and float(fade.latitude) == 47.371
     assert fade.timezone == "Europe/Zurich" and fade.phone == "+41 44 000 00 01" and fade.locality == "Zürich"
+    assert fade.mobile == "+41 79 000 00 02" and fade.opening_hours == "Tu-Sa 09:00-18:00"
     assert locs["Fictional Insta Cuts"].website_status == "social_or_booking_only"
     assert locs["Fictional Salon With Site"].website_status == "not_searched"
     assert locs["Fictional Salon With Site"].website_url == "https://salon-with-site.example"

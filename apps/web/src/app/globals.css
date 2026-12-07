@@ -801,3 +801,15 @@ p.small { font-size: 12px; }
   body { background: #fff; }
   .proposal { border: 0; padding: 0; }
 }
+
+/* WhatsApp tab */
+.warn-text{color:var(--warn);font-weight:600}
+.btn.disabled{opacity:.45;pointer-events:none}
+.tpl-manage{border-top:1px solid var(--border);margin-top:18px;padding-top:14px}
+.tpl-manage h3{margin:0 0 4px;font-size:14px}
+td.right{text-align:right}
+.form.wa-link{grid-template-columns:minmax(0,1fr) auto;align-items:start;margin-bottom:12px}
+.wa-link > .action{padding-top:22px}
+.form.wa-form{grid-template-columns:repeat(3,minmax(0,1fr))}
+.wa-form > :nth-child(4){grid-column:1/-1}
+@media(max-width:760px){.form.wa-form,.form.wa-link{grid-template-columns:1fr}.wa-form > *{grid-column:1/-1 !important}.wa-link > .action{padding-top:0}}

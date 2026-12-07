@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from . import (campaigns, care, commerce, contactlog, delivery, dnscheck, eligibility, exports, financials, imports, inbox, mailconfig,
                mailops, mailparse, mailsync, osm, outreach, qualification, reports, retention, scenarios, sitecheck, url_guard)
+from . import whatsapp
 from . import evidence as evidence_rules
 from .auth import CSRF_COOKIE, SESSION_COOKIE, Principal, current_principal, login, logout
 from .config import get_settings
@@ -613,7 +614,8 @@ def opps_get(opp_id: str, principal: Principal = P, db: Session = DB):
                     "source": sources[comp.source_policy_id].name if comp.source_policy_id in sources else None},
         "location": {"id": str(loc.id), "trading_name": loc.trading_name, "establishment_id": loc.establishment_id,
                      "address": loc.address, "postal_code": loc.postal_code, "locality": loc.locality, "region": loc.region,
-                     "country": loc.country, "phone": loc.phone, "activity": loc.activity, "website_url": loc.website_url,
+                     "country": loc.country, "phone": loc.phone, "mobile": loc.mobile, "opening_hours": loc.opening_hours,
+                     "activity": loc.activity, "website_url": loc.website_url,
                      "website_status": loc.website_status, "website_checked_at": iso(loc.website_checked_at),
                      "timezone": loc.timezone, "version": loc.version},
         "website_checks": [sitecheck.check_out(c) for c in db.scalars(
@@ -1173,6 +1175,69 @@ def contact_logs_create(opp_id: str, body: ContactLogIn, principal: Principal = 
     log = contactlog.record(db, principal.workspace_id, principal.user_id, opp, body.model_dump())
     db.commit()
     return contactlog.log_out(log)
+
+
+# ---------------------------------------------------------------- WhatsApp (nothing is sent by the app)
+class ExampleLinkIn(BaseModel):
+    example_link: str | None = None
+
+
+@router.get("/opportunities/{opp_id}/whatsapp")
+def whatsapp_get(opp_id: str, principal: Principal = P, db: Session = DB):
+    opp = get_owned(db, Opportunity, opp_id, principal, "Prospect")
+    return whatsapp.info(db, principal.workspace_id, opp)
+
+
+@router.put("/opportunities/{opp_id}/example-link")
+def example_link_put(opp_id: str, body: ExampleLinkIn, principal: Principal = P, db: Session = DB):
+    opp = get_owned(db, Opportunity, opp_id, principal, "Prospect")
+    whatsapp.set_example_link(db, principal.workspace_id, principal.user_id, opp, body.example_link)
+    db.commit()
+    return whatsapp.info(db, principal.workspace_id, opp)
+
+
+class TemplateIn(BaseModel):
+    name: str
+    language: str
+    step: str
+    body: str
+
+
+@router.get("/message-templates")
+def message_templates_list(principal: Principal = P, db: Session = DB):
+    rows = whatsapp.templates(db, principal.workspace_id)
+    db.commit()  # the defaults are created on first use
+    return [whatsapp.template_out(t) for t in rows]
+
+
+@router.post("/message-templates", status_code=201)
+def message_templates_create(body: TemplateIn, principal: Principal = P, db: Session = DB):
+    t = whatsapp.save_template(db, principal.workspace_id, principal.user_id, None, body.model_dump())
+    db.commit()
+    return whatsapp.template_out(t)
+
+
+@router.put("/message-templates/{tpl_id}")
+def message_templates_update(tpl_id: str, body: TemplateIn, principal: Principal = P, db: Session = DB):
+    from .models import MessageTemplate
+
+    t = get_owned(db, MessageTemplate, tpl_id, principal, "Template")
+    if t.archived_at:
+        raise NotFound("Template")
+    whatsapp.save_template(db, principal.workspace_id, principal.user_id, t, body.model_dump())
+    db.commit()
+    return whatsapp.template_out(t)
+
+
+@router.delete("/message-templates/{tpl_id}", status_code=204)
+def message_templates_archive(tpl_id: str, principal: Principal = P, db: Session = DB):
+    from .models import MessageTemplate
+
+    t = get_owned(db, MessageTemplate, tpl_id, principal, "Template")
+    t.archived_at = t.archived_at or utcnow()
+    audit(db, principal.workspace_id, principal.user_id, "message_template.archived", "message_template", t.id)
+    db.commit()
+    return Response(status_code=204)
 
 
 @router.post("/opportunities/{opp_id}/drafts")

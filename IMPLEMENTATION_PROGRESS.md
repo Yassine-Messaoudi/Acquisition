@@ -138,6 +138,15 @@ Frontend only: no API, model, rule or security change.
 - Verified: pytest 148 passed, `tsc` clean, production build in Docker; every page checked at 1440 px for its heading, overflow and errors; map layout checked for overlapping panels at 1920×1080, 1440×900, 1280×800, 1024×768, 768×1024 and 390×844; discovery, selection, save and filter flows exercised in the browser with fictional search replies (no OpenStreetMap or database writes); one real Zürich search (425 results). **Not run**: `npm run e2e` (fails at sign-in: `OWNER_PASSWORD` in `.env` does not match the account); its map checks were replayed by hand in the signed-in browser. Most visual checks were made with the browser pane in the background, so motion smoothness and frame rate were not measured.
 - Not done: self-hosted Geist/Inter font files (the stack falls back to Segoe UI Variable on Windows), opportunity scores inside the map inspector (the map endpoints do not return them).
 
+## WhatsApp messages (2026-12-07)
+
+- **What**: a new prospect tab *WhatsApp*. The owner saves the link to the example website they built for the business, picks a template (first message or follow-up; English, French or German, suggested from the country), and the text is filled with the business name, town, that link and the owner's name. *Open in WhatsApp* opens the owner's own WhatsApp (`wa.me`) with the text; *Record as sent* adds a WhatsApp entry to the contact log with a follow-up date. Nothing is sent by the app.
+- **Decision**: the app does not generate websites. A demo-page generator was built and removed the same day at the owner's request (they build the sites themselves); it was never committed.
+- **API**: `GET /opportunities/{id}/whatsapp` (mobile number, suggested language, owner name, saved link, objection), `PUT /opportunities/{id}/example-link` (http/https only, ≤ 500 characters), `GET/POST/PUT/DELETE /message-templates` (6 defaults seeded once per workspace; unknown placeholders refused; delete archives). Audited.
+- **Data**: migration 0009: `message_templates`, `opportunities.example_link`, `locations.mobile` and `locations.opening_hours` (now stored when a map result is added). Erasure clears all three fields.
+- Verified: pytest **156 passed** (6 new in `test_whatsapp.py`; the map add test now checks mobile and hours); `npm run test:unit` 11 passed (4 new for the message helpers); `tsc` clean; `npm run e2e` **8 passed, 3 opt-in skipped** (new `outreach.spec.ts` on a fictional shop). The tab was checked in the browser at desktop width.
+- **Not verified**: a real WhatsApp chat (the link was checked, never opened).
+
 ## Contact priority on the map (2026-12-07)
 
 - **What**: every business in a map search gets a contact priority from 0 to 100, from plain rules over the facts OpenStreetMap lists (`apps/web/src/lib/leadscore.ts`). No AI, no API key, computed in the browser. It says who to check first, not who will buy.

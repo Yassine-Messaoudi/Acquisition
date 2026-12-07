@@ -289,6 +289,9 @@ class Location(IdMixin, Base):
     latitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     longitude: Mapped[Decimal | None] = mapped_column(Numeric(9, 6))
     osm_ref: Mapped[str | None] = mapped_column(String(40))
+    # A separate mobile number and the opening hours, as OpenStreetMap lists them (used for WhatsApp).
+    mobile: Mapped[str | None] = mapped_column(String(60))
+    opening_hours: Mapped[str | None] = mapped_column(Text)
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
 
@@ -458,6 +461,8 @@ class Opportunity(IdMixin, Base):
     erasure_reason: Mapped[str | None] = mapped_column(Text)
     # Set when the business asked not to be contacted (by phone, in person or otherwise); permanent.
     do_not_contact_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The link to the example website the owner made for this business, used in WhatsApp messages.
+    example_link: Mapped[str | None] = mapped_column(String(500))
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
     version: Mapped[int] = mapped_column(Integer, default=1)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
@@ -489,6 +494,25 @@ class ContactLog(IdMixin, Base):
     follow_up_on: Mapped[date | None] = mapped_column(Date)
     user_id: Mapped[uuid.UUID | None] = mapped_column(UUIDT, ForeignKey("users.id"))
     is_fixture: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class MessageTemplate(IdMixin, Base):
+    """A WhatsApp message the owner reuses. Placeholders: {business} {city} {example_link} {my_name}."""
+    __tablename__ = "message_templates"
+    __table_args__ = (
+        CheckConstraint("language in ('en','fr','de')", name="message_template_language"),
+        CheckConstraint("step in ('first','follow_up')", name="message_template_step"),
+        CheckConstraint("channel in ('whatsapp')", name="message_template_channel"),
+    )
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, onupdate=utcnow)
+    workspace_id: Mapped[uuid.UUID] = ws_fk()
+    name: Mapped[str] = mapped_column(String(80))
+    channel: Mapped[str] = mapped_column(String(20), default="whatsapp")
+    language: Mapped[str] = mapped_column(String(2))
+    step: Mapped[str] = mapped_column(String(20))
+    body: Mapped[str] = mapped_column(Text)
+    sort: Mapped[int] = mapped_column(Integer, default=0)
+    archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class QualificationRun(IdMixin, Base):

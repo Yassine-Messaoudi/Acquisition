@@ -286,6 +286,7 @@ def _create(db: Session, ws, actor, p: dict[str, Any], src: SourcePolicy, now) -
     status = {"none": "no_link_in_source", "social": "social_or_booking_only", "listed": "not_searched"}[p["website_class"]]
     loc = Location(workspace_id=ws, company_id=comp.id, trading_name=p["name"], country=country, address=p["address"],
                    postal_code=p["postal_code"], locality=p["city"], phone=(p["phone"] or "")[:60] or None,
+                   mobile=(p.get("mobile") or "")[:60] or None, opening_hours=(p.get("opening_hours") or "")[:500] or None,
                    activity=(p["activity"] or "").replace("_", " ") or None, website_url=p["website"], website_status=status,
                    timezone=TIMEZONES.get(country), latitude=Decimal(str(round(p["lat"], 6))),
                    longitude=Decimal(str(round(p["lon"], 6))), osm_ref=p["osm_ref"])

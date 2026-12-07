@@ -116,10 +116,11 @@ def erase_prospect(db: Session, ws, actor, opp: Opportunity, reason: str, suppre
         c.name = c.role = c.email = c.email_key = c.phone = c.source_note = None
         c.version += 1
     loc = db.get(Location, opp.location_id)
-    loc.address = loc.postal_code = loc.phone = loc.website_url = None
+    loc.address = loc.postal_code = loc.phone = loc.mobile = loc.opening_hours = loc.website_url = None
     loc.trading_name = ERASED
     db.execute(delete(WebsiteCheck).where(WebsiteCheck.location_id == loc.id))
     db.execute(update(ContactLog).where(ContactLog.opportunity_id == opp.id).values(note=None, spoke_with=None))
+    opp.example_link = None
     if not other_opps:
         co = db.get(Company, opp.company_id)
         co.legal_name, co.registry_id, co.financial_research_note = ERASED, None, None

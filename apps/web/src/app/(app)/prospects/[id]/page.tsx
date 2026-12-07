@@ -9,10 +9,11 @@ import {
 import { CommercialProfile, QualificationCard, ReportedFinancials, ScenarioCalculator } from "./research";
 import { StartTimer } from "@/components/timer";
 import { ContactLogTab } from "./contacts";
+import { OutreachTab } from "./outreach";
 
 const TABS = [
   { key: "overview", label: "Overview" }, { key: "evidence", label: "Evidence" }, { key: "website", label: "Website" },
-  { key: "commercial", label: "Commercial" }, { key: "contact", label: "Calls & visits" }, { key: "messages", label: "Emails" }, { key: "proposals", label: "Proposals" },
+  { key: "commercial", label: "Commercial" }, { key: "outreach", label: "WhatsApp" }, { key: "contact", label: "Calls & visits" }, { key: "messages", label: "Emails" }, { key: "proposals", label: "Proposals" },
   { key: "activity", label: "Activity & time" },
 ];
 
@@ -53,6 +54,7 @@ export default function ProspectDetail() {
         {tab === "evidence" && <EvidenceTab d={d} reload={reload} />}
         {tab === "website" && <WebsiteTab d={d} reload={reload} />}
         {tab === "commercial" && <CommercialTab d={d} reload={reload} />}
+        {tab === "outreach" && <OutreachTab d={d} reload={reload} />}
         {tab === "contact" && <ContactLogTab d={d} reload={reload} />}
         {tab === "messages" && <MessagesTab d={d} reload={reload} />}
         {tab === "proposals" && <ProposalsTab d={d} reload={reload} />}
