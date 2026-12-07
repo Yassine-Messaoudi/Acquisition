@@ -47,6 +47,14 @@ def test_website_classes():
     assert osm.website_class({"website": "shop.example"}) == ("listed", "https://shop.example")
 
 
+def test_place_keeps_a_separate_mobile_number():
+    el = {"type": "node", "id": 7, "lat": 47.3, "lon": 8.5,
+          "tags": {"name": "Fictional Two Phones", "phone": "+41 44 000 00 09", "contact:mobile": "+41 79 000 00 09"}}
+    p = osm._place(el, "CH")
+    assert p["phone"] == "+41 44 000 00 09" and p["mobile"] == "+41 79 000 00 09"
+    assert osm._place({**el, "tags": {"name": "Fictional One Phone"}}, "CH")["mobile"] is None
+
+
 def test_search_colours_and_query(client, db, owner, fake):
     r = client.get("/api/v1/map/search", params={"category": "hairdresser", "country": "CH", **ZURICH})
     assert r.status_code == 200, r.text

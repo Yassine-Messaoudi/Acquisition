@@ -189,6 +189,8 @@ def _place(el: dict[str, Any], country: str) -> dict[str, Any] | None:
         "address": street or None, "postal_code": tags.get("addr:postcode"), "city": tags.get("addr:city"),
         "country": (tags.get("addr:country") or country).upper()[:2],
         "phone": tags.get("phone") or tags.get("contact:phone") or tags.get("contact:mobile"),
+        # A separate mobile number, when one is tagged besides the main phone (mobiles are usually on WhatsApp).
+        "mobile": tags.get("mobile") or tags.get("contact:mobile"),
         "email": tags.get("email") or tags.get("contact:email"),
         "website": url, "website_class": kind, "opening_hours": tags.get("opening_hours"),
         "activity": tags.get("shop") or tags.get("amenity") or tags.get("craft") or tags.get("leisure"),

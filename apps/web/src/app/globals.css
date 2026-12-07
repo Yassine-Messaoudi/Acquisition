@@ -557,6 +557,13 @@ p.small { font-size: 12px; }
 .ci-score span { color: var(--muted); font-size: 13.5px; }
 .ci-meter { height: 6px; border-radius: 3px; background: var(--surface-3); margin-top: 10px; overflow: hidden; }
 .ci-meter i { display: block; height: 100%; border-radius: 3px; background: var(--text); transition: width var(--d-chart) var(--ease-smooth); }
+/* contact priority: high = accent, medium = text, low = faint */
+.ci-meter.high i { background: var(--accent); }
+.ci-meter.low i { background: var(--faint); }
+.ci-reasons { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13.5px; }
+.ci-reasons li { display: flex; justify-content: space-between; gap: 12px; color: var(--text-2); }
+.ci-reasons b { font-weight: 600; color: var(--text); }
+.ci-hint { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
 .ci-actions { padding: 14px 22px 18px; border-top: 1px solid var(--border); display: grid; gap: 8px; flex: none; background: var(--surface); }
 [data-theme="dark"] .ci-actions { background: var(--elevated); }
 .ci-actions .btn { width: 100%; min-height: 42px; font-size: 14.5px; border-radius: 10px; }
@@ -599,6 +606,12 @@ p.small { font-size: 12px; }
 .mp-row strong { font-weight: 550; overflow: hidden; text-overflow: ellipsis; }
 .mp-added { color: var(--good); font-weight: 700; }
 .cls-tag { font-size: 13px; color: var(--text-2); }
+.prio { display: inline-grid; place-items: center; min-width: 34px; height: 22px; padding: 0 7px; border-radius: 999px; font-size: 12.5px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.prio.high { background: var(--accent); color: #fff; }
+.prio.medium { background: var(--accent-weak); color: var(--accent); }
+.prio.low { background: var(--surface-3); color: var(--muted); }
+.wa-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; margin-left: 6px; border-radius: 50%; background: #e7f7ee; color: #1a8a4f; vertical-align: middle; }
+[data-theme="dark"] .wa-mark { background: rgba(76, 195, 138, .16); color: var(--good); }
 
 /* legend (before any search) */
 .cw-legend { position: absolute; left: 20px; bottom: 20px; z-index: 20; display: flex; gap: 16px; padding: 10px 16px; font-size: 12.5px; color: var(--text-2); border-radius: 999px; }
@@ -607,6 +620,8 @@ p.small { font-size: 12px; }
 /* MapLibre chrome */
 .cw-map .maplibregl-ctrl-bottom-right { bottom: var(--ctrl-bottom, 20px); right: 12px; transition: bottom var(--d-dock) var(--ease-smooth); }
 .cw-map.inspecting .maplibregl-ctrl-bottom-right { right: 420px; }
+/* With the inspector open the dock is narrower: the headline keeps the room, the colour bar (same counts) steps out. */
+.cw-map.inspecting .cd-dist { display: none; }
 .cw-map .maplibregl-ctrl-bottom-right .maplibregl-ctrl { margin: 0 8px 8px 0; }
 /* With the table expanded the map is mostly covered: keep only the attribution, tucked above the dock. */
 .cw-map.dock-full .maplibregl-ctrl-bottom-right .maplibregl-ctrl-group { display: none; }

@@ -52,7 +52,8 @@ test("map: country hint, picking a city searches by itself, colours, details", a
   await expect(page.getByText("3 hairdressers & barbers found")).toBeVisible({ timeout: 15_000 });
   expect(searches).toBe(1);
   await page.getByRole("region", { name: "Results" }).getByRole("button", { name: "Show table" }).click();
-  await expect(page.locator(".mp-results tr").first()).toContainText("Fictional Red Cuts"); // red first
+  await expect(page.locator(".mp-results tr").first()).toContainText("Fictional Red Cuts"); // highest contact priority first
+  await expect(page.locator(".mp-results tr").first().locator(".prio")).toHaveText("50"); // no website 40 + landline 10
   await expect(page.locator(".mp-results tr")).toHaveCount(3);
 
   await page.locator(".mp-results tr", { hasText: "Fictional Red Cuts" }).getByRole("button").click();
@@ -60,6 +61,8 @@ test("map: country hint, picking a city searches by itself, colours, details", a
   await expect(details).toContainText("Fictional Red Cuts");
   await expect(details.getByRole("link", { name: "+41 44 000 00 00" })).toBeVisible();
   await expect(details.getByRole("button", { name: "Add as prospect" })).toBeVisible();
+  await expect(details.locator(".ci-prio")).toContainText("Landline phone only");
+  await expect(details.getByRole("link", { name: "WhatsApp" })).toHaveCount(0); // a landline is not offered for WhatsApp
 
   await details.getByRole("button", { name: "Add to my list" }).click();
   await expect(page.getByRole("button", { name: "Add 1 as prospects" })).toBeVisible();

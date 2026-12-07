@@ -187,3 +187,23 @@ def test_seed_demo_runs_and_refuses_twice(db, owner):
     assert len(out) == 11
     with pytest.raises(DomainError):
         bootstrap.seed_demo(db)
+
+
+def test_set_owner_password_changes_login_and_signs_out_sessions(client, owner, db):
+    from conftest import PASSWORD
+    from fastapi.testclient import TestClient
+
+    from app import auth
+    from app.main import create_app
+
+    assert client.get("/api/v1/auth/me").status_code == 200
+    with pytest.raises(DomainError):
+        auth.set_owner_password(db, owner.email, "too-short")           # the length rule still applies
+    with pytest.raises(DomainError):
+        auth.set_owner_password(db, "nobody@test.local", "a-new-long-password-1")
+    assert auth.set_owner_password(db, owner.email.upper(), "a-new-long-password-1") >= 1
+    db.commit()
+    assert client.get("/api/v1/auth/me").status_code == 401             # the open session was signed out
+    c = TestClient(create_app())
+    assert c.post("/api/v1/auth/login", json={"email": owner.email, "password": PASSWORD}).status_code == 401
+    assert c.post("/api/v1/auth/login", json={"email": owner.email, "password": "a-new-long-password-1"}).status_code == 200

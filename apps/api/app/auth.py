@@ -49,6 +49,20 @@ def create_owner(db: Session, email: str, password: str, display_name: str, work
     return user
 
 
+def set_owner_password(db: Session, email: str, password: str) -> int:
+    """Operator command: give the existing owner a new password and sign out every open session. Returns sessions revoked."""
+    user = db.scalar(select(User).where(User.email == email.strip().lower()))
+    if user is None:
+        raise DomainError("owner_not_found", "No account has this email address; nothing was changed.", 404)
+    user.password_hash = hash_password(password)
+    now = utcnow()
+    open_sessions = db.scalars(select(UserSession).where(UserSession.user_id == user.id, UserSession.revoked_at.is_(None))).all()
+    for sess in open_sessions:
+        sess.revoked_at = now
+    db.flush()
+    return len(open_sessions)
+
+
 def login(db: Session, email: str, password: str) -> tuple[str, str, User]:
     settings = get_settings()
     email = email.strip().lower()

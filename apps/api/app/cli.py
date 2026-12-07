@@ -18,6 +18,8 @@ def main(argv: list[str] | None = None) -> int:
     co = sub.add_parser("create-owner", help="Create the single owner account and workspace defaults")
     co.add_argument("--email", required=True)
     co.add_argument("--name", default="Owner")
+    sp = sub.add_parser("set-owner-password", help="Give the existing owner a new password (asked for, never passed as an argument) and sign out every session")
+    sp.add_argument("--email", required=True)
     sub.add_parser("seed-demo", help="Development only: add the fictional demonstration cases")
     sub.add_parser("ensure-dev-owner", help="Development only: create the owner from OWNER_EMAIL/OWNER_PASSWORD if none exists")
     imp = sub.add_parser("import-suppressions", help="Import suppressions from a caw-export/1 JSON bundle (never weakens existing ones)")
@@ -34,6 +36,17 @@ def main(argv: list[str] | None = None) -> int:
                     raise DomainError("password_mismatch", "The two passwords differ; nothing was created.")
                 bootstrap.create_owner_with_workspace(db, args.email, pw, args.name)
                 print("Owner created.")
+            elif args.cmd == "set-owner-password":
+                from . import auth
+
+                pw = getpass.getpass("New password (min 12 chars): ")
+                if not sys.stdin.isatty():
+                    pw = pw.rstrip(chr(13))
+                if sys.stdin.isatty() and getpass.getpass("Repeat the new password: ") != pw:
+                    raise DomainError("password_mismatch", "The two passwords differ; nothing was changed.")
+                n = auth.set_owner_password(db, args.email, pw)
+                db.commit()
+                print(f"Password changed. {n} open session(s) signed out.")
             elif args.cmd == "seed-demo":
                 print(json.dumps(bootstrap.seed_demo(db), indent=2))
             elif args.cmd == "import-suppressions":

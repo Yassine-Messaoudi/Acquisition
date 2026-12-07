@@ -1,6 +1,6 @@
 # Implementation progress
 
-Last updated: 2026-12-06.
+Last updated: 2026-12-07.
 
 ## Current phase
 
@@ -137,6 +137,16 @@ Frontend only: no API, model, rule or security change.
 - **Overview**: key figures, the acquisition pipeline from `/reports/funnel` (operational counts, percentages of prospects recorded), follow-ups and tasks, proposals, money due, mail needing attention, delivery deadlines.
 - Verified: pytest 148 passed, `tsc` clean, production build in Docker; every page checked at 1440 px for its heading, overflow and errors; map layout checked for overlapping panels at 1920×1080, 1440×900, 1280×800, 1024×768, 768×1024 and 390×844; discovery, selection, save and filter flows exercised in the browser with fictional search replies (no OpenStreetMap or database writes); one real Zürich search (425 results). **Not run**: `npm run e2e` (fails at sign-in: `OWNER_PASSWORD` in `.env` does not match the account); its map checks were replayed by hand in the signed-in browser. Most visual checks were made with the browser pane in the background, so motion smoothness and frame rate were not measured.
 - Not done: self-hosted Geist/Inter font files (the stack falls back to Segoe UI Variable on Windows), opportunity scores inside the map inspector (the map endpoints do not return them).
+
+## Contact priority on the map (2026-12-07)
+
+- **What**: every business in a map search gets a contact priority from 0 to 100, from plain rules over the facts OpenStreetMap lists (`apps/web/src/lib/leadscore.ts`). No AI, no API key, computed in the browser. It says who to check first, not who will buy.
+- **Rules**: no website or only a social/booking page +40 (not checked +15); mobile number +25 (landline only +10); email +15; opening hours +12; street address with postcode or town +8. A business with a website listed keeps a quarter of its other points (at most 15). Mobile numbers are recognised per country (the 15 countries the map offers) after normalising `0…`, `00…` and `+…` forms; a number with another country's code is read with that country's rules.
+- **Where**: results sorted by priority by default (saved prospects last); Priority column with a WhatsApp mark for mobiles; *Top 20* in the results dock and in Filters (the 20 unsaved businesses to contact first, also on the map); inspector section *Contact priority* listing each rule that counted; *WhatsApp* button (opens a chat with `wa.me`, sends nothing) when the number is a mobile.
+- **Backend**: map search results also return a separate `mobile` number when OpenStreetMap tags one besides the main phone (`osm.py`); additive field, no migration.
+- **Owner password**: new operator command `python -m app.cli set-owner-password --email …` (asks for the password, never takes it as an argument; 12-character minimum; signs out every open session). `OWNER_PASSWORD` in `.env` only creates the development owner when no account exists.
+- Verified: `npm run test:unit` 7 passed (new, Node's built-in test runner, no dependency); pytest 150 passed (1 new for the mobile field, 1 for the password command); `tsc` clean; `npm run e2e` **7 passed, 3 opt-in skipped**, the first full run since the redesign (it includes the new map, Overview and priority checks). Real Zürich search in the browser: 393 results, ranking, Top 20 (20 rows), inspector breakdown and WhatsApp link checked.
+- Limits: the score only sees what OpenStreetMap lists; it cannot know reviews, how busy a shop is, or whether a "mobile" really uses WhatsApp.
 
 ## Clientward redesign: light-first, map-centred (2026-12-06)
 

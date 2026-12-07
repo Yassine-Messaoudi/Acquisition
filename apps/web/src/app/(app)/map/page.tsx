@@ -6,6 +6,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@/lib/api";
+import { contactPriority, type Priority } from "@/lib/leadscore";
 import { ActionButton } from "@/components/ui";
 import { Icon } from "@/components/icons";
 import { EnvPill, MailMode, useShell } from "@/components/shell";
@@ -28,9 +29,11 @@ const CLASS_NOTE: Record<string, string> = {
   unknown: "The website has not been checked yet.",
 };
 const ORDER = ["none", "social", "listed", "unknown"];
+const TOP_N = 20;
+const TIER_LABEL: Record<Priority["tier"], string> = { high: "Contact first", medium: "Worth checking", low: "Low priority" };
 
 type Place = { osm_ref: string; name: string; lat: number; lon: number; address: string | null; postal_code: string | null; city: string | null;
-  country: string; phone: string | null; email: string | null; website: string | null; website_class: string; opening_hours: string | null;
+  country: string; phone: string | null; mobile?: string | null; email: string | null; website: string | null; website_class: string; opening_hours: string | null;
   activity: string | null; prospect_id: string | null };
 type Mine = { id: string; name: string; lat: number; lon: number; stage: string; website_status: string; website_class: string;
   phone: string | null; city: string | null; activity: string | null };
@@ -77,7 +80,8 @@ export default function MapPage() {
   const [revealSeq, setRevealSeq] = useState(0);
   const [dock, setDock] = useState<Dock>("collapsed");
   const [pop, setPop] = useState<null | "where" | "filters">(null);
-  const [sort, setSort] = useState<{ by: "status" | "name"; dir: 1 | -1 }>({ by: "status", dir: 1 });
+  const [sort, setSort] = useState<{ by: "priority" | "status" | "name"; dir: 1 | -1 }>({ by: "priority", dir: 1 });
+  const [topOnly, setTopOnly] = useState(false);
   const [scrollTop, setScrollTop] = useState(0);
   const [bodyH, setBodyH] = useState(300);
   const [q, setQ] = useState("");
@@ -179,10 +183,18 @@ export default function MapPage() {
   };
 
   const rank = (c: string) => ORDER.indexOf(c);
-  const visible = useMemo(() => places.filter((p) => show[p.website_class] && !(hideAdded && p.prospect_id))
-    .sort((a, b) => (sort.by === "status" ? (rank(a.website_class) - rank(b.website_class)) * sort.dir || a.name.localeCompare(b.name)
-      : a.name.localeCompare(b.name) * sort.dir)),
-    [places, show, hideAdded, sort]);
+  // Contact priority per business: plain rules over the facts the search returned (see lib/leadscore.ts).
+  const prio = useMemo(() => new Map(places.map((p) => [p.osm_ref, contactPriority(p)])), [places]);
+  const pr = (p: Place) => prio.get(p.osm_ref)!;
+  // Highest priority first; businesses already saved go last.
+  const byPriority = (a: Place, b: Place) => (+!!a.prospect_id - +!!b.prospect_id) || pr(b).score - pr(a).score || a.name.localeCompare(b.name);
+  const visible = useMemo(() => {
+    let list = places.filter((p) => show[p.website_class] && !(hideAdded && p.prospect_id));
+    if (topOnly) { const top = new Set(list.filter((p) => !p.prospect_id).sort(byPriority).slice(0, TOP_N).map((p) => p.osm_ref)); list = list.filter((p) => top.has(p.osm_ref)); }
+    return list.sort((a, b) => sort.by === "priority" ? byPriority(a, b) * sort.dir
+      : sort.by === "status" ? (rank(a.website_class) - rank(b.website_class)) * sort.dir || a.name.localeCompare(b.name)
+      : a.name.localeCompare(b.name) * sort.dir);
+  }, [places, show, hideAdded, sort, topOnly, prio]); // eslint-disable-line react-hooks/exhaustive-deps
   const mineVisible = useMemo(() => {
     const placeRefs = new Set(places.map((p) => p.prospect_id).filter(Boolean));
     return showMine ? mine.filter((m) => show[m.website_class] && !placeRefs.has(m.id)) : [];
@@ -253,7 +265,7 @@ export default function MapPage() {
   const first = Math.max(0, Math.floor(scrollTop / ROW_H) - 8);
   const last = Math.min(visible.length, Math.ceil((scrollTop + bodyH) / ROW_H) + 8);
   const rows = visible.slice(first, last);
-  const sortBy = (by: "status" | "name") => setSort((s) => ({ by, dir: s.by === by ? (s.dir === 1 ? -1 : 1) : 1 }));
+  const sortBy = (by: "priority" | "status" | "name") => setSort((s) => ({ by, dir: s.by === by ? (s.dir === 1 ? -1 : 1) : 1 }));
   const nextDock: Record<Dock, Dock> = { collapsed: "medium", medium: "expanded", expanded: "collapsed" };
 
   const note = busy ? (
@@ -270,6 +282,14 @@ export default function MapPage() {
     <div className="cw-note cw-surface"><span className="grow">Ready to discover {catLabel} in this area.</span></div>
   ) : null;
 
+  const priorityBlock = (q: Priority) => (
+    <section className="ci-sec ci-prio"><h3>Contact priority</h3>
+      <div className="ci-score"><b>{q.score}</b><span>of 100 · {q.added ? "already a prospect" : TIER_LABEL[q.tier].toLowerCase()}</span></div>
+      <div className={`ci-meter ${q.tier}`} aria-hidden="true"><i style={{ width: `${q.score}%` }} /></div>
+      <ul className="ci-reasons">{q.reasons.map((r) => <li key={r.label}><span>{r.label}</span><b className="tnum">{r.points > 0 ? `+${r.points}` : "·"}</b></li>)}</ul>
+      <p className="ci-hint">Who to check first from the listed facts, not who will buy. Verify the business before contacting it.</p>
+    </section>
+  );
   const presence = (cls: string, extra?: React.ReactNode) => (
     <div className="ci-presence"><i className="dot" style={{ background: COLOR[cls] }} /><div><strong>{CLASS_LONG[cls]}</strong>{extra}</div></div>
   );
@@ -354,6 +374,7 @@ export default function MapPage() {
                   <i className="dot" style={{ background: COLOR[k] }} />{CLASS_LABEL[k]}{places.length > 0 && <span className="n">{counts[k]}</span>}</label>))}
               <label><input type="checkbox" checked={showMine} onChange={(e) => setShowMine(e.target.checked)} /><i className="dot ring" />My prospects</label>
               <label><input type="checkbox" checked={hideAdded} onChange={(e) => setHideAdded(e.target.checked)} />Hide businesses already added</label>
+              <label><input type="checkbox" checked={topOnly} onChange={(e) => setTopOnly(e.target.checked)} />Only the top {TOP_N} to contact</label>
             </div>
             <p>“No website” comes from OpenStreetMap: a lead to check, not proof. Added businesses keep the source “OpenStreetMap (map search)”.</p>
           </div>
@@ -386,6 +407,7 @@ export default function MapPage() {
                 <button className="icon-btn ci-close" onClick={() => setSelected(null)} aria-label="Close the inspector"><Icon name="close" size={16} /></button>
               </header>
               <div className="ci-scroll">
+                {priorityBlock(pr(sel))}
                 <section className="ci-sec"><h3>Digital presence</h3>
                   {presence(sel.website_class, <><span>{CLASS_NOTE[sel.website_class]}</span>
                     {sel.website && <span><a href={sel.website} target="_blank" rel="noreferrer noopener" className="break">{sel.website.replace(/^https?:\/\/(www\.)?/, "")}</a></span>}</>)}
@@ -393,6 +415,7 @@ export default function MapPage() {
                 <section className="ci-sec"><h3>Contact</h3>
                   <dl className="ci-facts">
                     <dt>Phone</dt><dd>{sel.phone ? <a href={`tel:${sel.phone}`}>{sel.phone}</a> : <span className="faint">not listed</span>}</dd>
+                    {sel.mobile && sel.mobile !== sel.phone && <><dt>Mobile</dt><dd><a href={`tel:${sel.mobile}`}>{sel.mobile}</a></dd></>}
                     {sel.email && <><dt>Email</dt><dd>{sel.email}</dd></>}
                     {sel.opening_hours && <><dt>Hours</dt><dd>{sel.opening_hours}</dd></>}
                   </dl>
@@ -413,6 +436,7 @@ export default function MapPage() {
                 )}
                 <div className="row">
                   {!sel.prospect_id && <button className="btn" onClick={() => tick(sel.osm_ref, !checked.has(sel.osm_ref))}>{checked.has(sel.osm_ref) ? "Remove from list" : "Add to my list"}</button>}
+                  {pr(sel).whatsapp && <a className="btn" href={`https://wa.me/${pr(sel).whatsapp}`} target="_blank" rel="noreferrer noopener"><Icon name="chat" size={14} />WhatsApp</a>}
                   {sel.phone && <a className="btn" href={`tel:${sel.phone}`}><Icon name="phone" size={14} />Call</a>}
                 </div>
               </div>
@@ -457,6 +481,8 @@ export default function MapPage() {
                 <button className="btn ghost hide-sm" onClick={() => setChecked(new Set())}>Clear</button>
                 <ActionButton tone="primary" disabled={toAdd.length === 0} onAction={() => add(toAdd)}>{`Add ${toAdd.length} as prospects`}</ActionButton>
               </>}
+              <button className={`btn${topOnly ? " dark" : ""}`} aria-pressed={topOnly} onClick={() => { setTopOnly(!topOnly); setScrollTop(0); tableBody.current?.scrollTo({ top: 0 }); }}
+                title={`Show only the ${TOP_N} businesses to contact first (not yet saved)`}><Icon name="target" size={15} /><span className="hide-sm">Top {TOP_N}</span></button>
               <button className="btn" onClick={() => setDock(nextDock[dock])} aria-expanded={dock !== "collapsed"}>
                 <Icon name="list" size={15} /><span className="hide-sm">{dock === "collapsed" ? "Show table" : dock === "medium" ? "Expand" : "Collapse"}</span>
               </button>
@@ -467,24 +493,27 @@ export default function MapPage() {
               <table className="res-table">
                 <thead><tr>
                   <th style={{ width: 44 }}><span className="sr-only">Select</span></th>
+                  <th style={{ width: 104 }}><button onClick={() => sortBy("priority")} title="Contact priority: who to check first, not who will buy">Priority<Icon name="sort" size={11} /></button></th>
                   <th><button onClick={() => sortBy("name")}>Business<Icon name="sort" size={11} /></button></th>
                   <th style={{ width: 180 }}><button onClick={() => sortBy("status")}>Website<Icon name="sort" size={11} /></button></th>
                   <th className="col-addr">Address</th>
                   <th className="col-phone" style={{ width: 170 }}>Phone</th>
                 </tr></thead>
                 <tbody className="mp-results">
-                  {first > 0 && <tr aria-hidden="true"><td colSpan={5} style={{ height: first * ROW_H, padding: 0, border: 0 }} /></tr>}
+                  {first > 0 && <tr aria-hidden="true"><td colSpan={6} style={{ height: first * ROW_H, padding: 0, border: 0 }} /></tr>}
                   {rows.map((p) => (
                     <tr key={p.osm_ref} className={selected === `p:${p.osm_ref}` ? "selected" : ""} style={{ height: ROW_H }}>
                       <td>{p.prospect_id ? <span className="mp-added" title="Already a prospect">✓</span>
                         : <input type="checkbox" aria-label={`Select ${p.name}`} checked={checked.has(p.osm_ref)} onChange={(e) => tick(p.osm_ref, e.target.checked)} />}</td>
+                      <td><span className={`prio ${pr(p).tier}`} title={TIER_LABEL[pr(p).tier]}>{pr(p).score}</span>
+                        {pr(p).whatsapp && <span className="wa-mark" title="Mobile number: likely on WhatsApp"><Icon name="phone" size={11} /></span>}</td>
                       <td><button className="mp-row" onClick={() => { select(`p:${p.osm_ref}`); go(p.lat, p.lon, Math.max(view.zoom, 15.5)); }}>
                         <i className="dot" style={{ background: COLOR[p.website_class] }} /><strong>{p.name}</strong></button></td>
                       <td><span className="cls-tag">{CLASS_LABEL[p.website_class]}</span></td>
                       <td className="col-addr muted">{[p.address, p.city].filter(Boolean).join(", ") || <span className="faint">not listed</span>}</td>
                       <td className="col-phone muted tnum">{p.phone || <span className="faint">—</span>}</td>
                     </tr>))}
-                  {last < visible.length && <tr aria-hidden="true"><td colSpan={5} style={{ height: (visible.length - last) * ROW_H, padding: 0, border: 0 }} /></tr>}
+                  {last < visible.length && <tr aria-hidden="true"><td colSpan={6} style={{ height: (visible.length - last) * ROW_H, padding: 0, border: 0 }} /></tr>}
                 </tbody>
               </table>
             </div>
